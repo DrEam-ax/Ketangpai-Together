@@ -56,6 +56,7 @@ const MOCK = `
   var PEND_SIGNED = false; // 模拟"监控已经自动签掉了"
   var WAKE = true;         // 唤醒锁是否拿到
   var BATT_OK = false;     // 是否已在电池优化白名单
+  var NOTIF_OK = true;     // 通知权限
   window.Android = {
     listAccounts: () => JSON.stringify(ACCOUNTS),
     getSettings: () => JSON.stringify({ mode: "perAccount", sharedIp: "", accounts: ACCOUNTS, coordMode: COORD }),
@@ -91,7 +92,7 @@ const MOCK = `
       running: true,
       status: "发现正在签到：高等数学；大学英语",
       lastCheckAt: Date.now(),
-      notifGranted: true,
+      notifGranted: NOTIF_OK,
       pollMs: 10000,
       oneShotSeq: ONESHOT,
       oneShotRunning: false,
@@ -106,6 +107,7 @@ const MOCK = `
     setPrimary: (k) => { PRIMARY = k; return '{"ok":true}'; },
     setPollSeconds: () => '{"ok":true}',
     requestIgnoreBattery: () => '{"ok":true}',
+    requestNotificationPermission: () => '{"ok":true}',
     setRoomLocation: () => '{"ok":true}',
     // 位置库做**有状态**的假实现 —— 这样交互验证（#loctest）才有意义：
     // 选中/新建/回填/删除之后，listLocations 会返回更新后的数据。
@@ -617,6 +619,15 @@ const FRAME = `<!doctype html>
       ps2.dispatchEvent(new Event("change"));
       out.statusWhenNoWakelock = (d.getElementById("mon-status") || {}).textContent || "";
       out.warnsNoWakelock = /没拿到唤醒锁/.test(out.statusWhenNoWakelock);
+
+      // 通知权限按钮：没给权限要显示，给了要隐藏
+      var nb = d.getElementById("mon-notif");
+      w.NOTIF_OK = false;
+      ps2.dispatchEvent(new Event("change"));
+      out.notifBtnWhenDenied = nb ? nb.style.display !== "none" : null;
+      w.NOTIF_OK = true;
+      ps2.dispatchEvent(new Event("change"));
+      out.notifBtnWhenGranted = nb ? nb.style.display !== "none" : null;
 
       out.calls = w.__calls || [];
       sendDiag();

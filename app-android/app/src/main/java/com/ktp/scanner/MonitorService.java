@@ -481,25 +481,27 @@ public class MonitorService extends Service {
             new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
-    b.setSmallIcon(android.R.drawable.ic_dialog_info)
+    b.setSmallIcon(R.drawable.ic_notify)
         .setPriority(Notification.PRIORITY_HIGH)
         .setDefaults(Notification.DEFAULT_ALL)
         .setAutoCancel(true)
         .setContentIntent(tap);
 
     if (autoSigned) {
-      // 已经替他签好了：告诉他签在哪儿，不再给"立即签到"按钮
-      b.setContentTitle("已自动签到：「" + course + "」")
-          .setContentText(
-              typeName + (place.isEmpty() ? "" : " · 位置：" + place))
+      // 已经替他签好了：绿底 + 对勾，配合 HIGH 通道就是图二那种横幅
+      b.setColor(0xFF34C759)
+          .setContentTitle("✅ 已自动签到：" + course)
+          .setContentText(typeName + (place.isEmpty() ? "" : " · 位置：" + place))
           .setStyle(
               new Notification.BigTextStyle()
                   .bigText(
-                      typeName
+                      "已替你完成「"
+                          + course
+                          + "」的"
+                          + typeName
                           + (title.isEmpty() ? "" : "（" + title + "）")
-                          + "\n已用「"
-                          + (place.isEmpty() ? "签到位置" : place)
-                          + "」替你自动完成签到"));
+                          + "\n使用位置："
+                          + (place.isEmpty() ? "签到位置" : place)));
     } else {
       b.setContentTitle("您的「" + course + "」课程正在签到，请及时处理")
           .setContentText(typeName + (title.isEmpty() ? "" : " · " + title))
@@ -549,11 +551,12 @@ public class MonitorService extends Service {
             new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
-    return b.setSmallIcon(android.R.drawable.ic_popup_sync)
+    return b.setSmallIcon(R.drawable.ic_notify)
         .setContentTitle("课堂派签到监控中")
         .setContentText((who.isEmpty() ? "" : who + " · ") + (status == null ? "正在检查…" : status))
         .setOngoing(true)
         .setPriority(Notification.PRIORITY_LOW)
+        .setOnlyAlertOnce(true) // 每轮都会更新，别反复提示
         .setContentIntent(tap)
         .build();
   }

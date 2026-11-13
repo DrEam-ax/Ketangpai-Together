@@ -1,0 +1,27 @@
+<!--
+  通知栏的小图标（状态栏里显示的那个）。
+
+  规则很重要：Android 5+ 要求**纯白 + 透明背景**，
+  用框架自带的 ic_dialog_info / ic_popup_sync 在不少国产 ROM 上会渲染成白块、
+  或者干脆什么都不显示。所以自己画一个。
+
+  图形：二维码的三个定位角 + 一个对勾（"签到成功"）。
+  evenOdd 用来把三个角挖空。
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+
+  <!-- 三个定位角（挖空成方框） -->
+  <path
+      android:fillColor="#FFFFFFFF"
+      android:fillType="evenOdd"
+      android:pathData="M2,2h8v8h-8zM4,4v4h4v-4z M14,2h8v8h-8zM16,4v4h4v-4z M2,14h8v8h-8zM4,16v4h4v-4z" />
+
+  <!-- 右下角的对勾 -->
+  <path
+      android:fillColor="#FFFFFFFF"
+      android:pathData="M12.7,17.6l-2.2,-2.2l1.5,-1.5l0.7,0.7l3.3,-3.3l1.5,1.5z" />
+</vector>

@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| **最新版** | [`dist/ktp-signin-0.7.9.apk`](dist/ktp-signin-0.7.9.apk)（16.3 MB，Android 7.0+） |
+| **最新版** | [`dist/ktp-signin-0.7.10.apk`](dist/ktp-signin-0.7.10.apk)（16.3 MB，Android 7.0+） |
 | **技术细节** | [app-android/README.md](app-android/README.md)（每个坑都有记录） |
 | **电脑端** | `npm run web` 起本地控制台，或 `node src/cli.ts` 命令行 |
 
@@ -34,7 +34,7 @@
 | 权限 | 干什么用 |
 |---|---|
 | **摄像头** | 扫码签到（必须） |
-| **通知** | 签到提醒（Android 13+ 要手动允许） |
+| **通知** | 签到提醒 + 状态栏图标（Android 13+ 必须手动允许，否则**一条通知都不显示**） |
 | **定位** | 只在「读当前位置」时用，用来存教室坐标。**签到本身不读 GPS** |
 
 ### 3. 关掉后台限制（想用签到提醒才需要）

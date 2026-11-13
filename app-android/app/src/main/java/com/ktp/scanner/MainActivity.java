@@ -99,6 +99,14 @@ public class MainActivity extends Activity {
     super.onCreate(savedInstanceState);
     prefs = getSharedPreferences("ktp", MODE_PRIVATE);
 
+    // Android 13+ 通知权限必须先要到：不给的话前台服务照常跑、签到也照常成功，
+    // 但**一条通知都不显示**（状态栏没图标、自动签完也没弹窗），用户会以为没在工作。
+    // 这里先问一次；被拒之后设置里还有「开启通知权限」的按钮可以补救。
+    if (Build.VERSION.SDK_INT >= 33 && !notificationsAllowed()) {
+      requestPermissions(new String[] {NOTIFICATION_PERMISSION}, REQ_NOTIF);
+      prefs.edit().putBoolean("notifAsked", true).apply();
+    }
+
     web = new WebView(this);
     WebSettings s = web.getSettings();
     s.setJavaScriptEnabled(true);
@@ -1028,6 +1036,40 @@ public class MainActivity extends Activity {
       try {
         MonitorService.stop(MainActivity.this);
         return "{\"ok\":true}";
+      } catch (Exception e) {
+        return errJson(String.valueOf(e.getMessage()));
+      }
+    }
+
+    /**
+     * 申请通知权限。
+     *
+     * Android 13+ 没这个权限时：前台服务照常跑（签到也照常成功），
+     * 但**通知一条都不显示** —— 状态栏没有图标、自动签完也没有弹窗，
+     * 用户会以为它没工作。所以必须给一个能补救的入口。
+     *
+     * 如果系统已经"不再询问"（denied 后再次调用不会弹框），就退到应用通知设置页。
+     */
+    @JavascriptInterface
+    public String requestNotificationPermission() {
+      try {
+        if (notificationsAllowed()) return "{\"ok\":true,\"granted\":true}";
+        if (Build.VERSION.SDK_INT >= 33) {
+          boolean canAsk =
+              shouldShowRequestPermissionRationale(NOTIFICATION_PERMISSION)
+                  || !prefs.getBoolean("notifAsked", false);
+          prefs.edit().putBoolean("notifAsked", true).apply();
+          if (canAsk) {
+            requestPermissions(new String[] {NOTIFICATION_PERMISSION}, REQ_NOTIF);
+            return "{\"ok\":true}";
+          }
+          // 系统不会再弹框了，只能引导去设置
+          Intent i = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+          i.putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
+          startActivity(i);
+          return "{\"ok\":true,\"fallback\":true}";
+        }
+        return "{\"ok\":true,\"granted\":true}"; // 13 以下默认就有
       } catch (Exception e) {
         return errJson(String.valueOf(e.getMessage()));
       }

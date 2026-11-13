@@ -218,6 +218,10 @@ function loadMonitor() {
   const wlBtn = $("#mon-whitelist");
   if (wlBtn) wlBtn.style.display = r.batteryIgnored ? "none" : "";
 
+  // 没给通知权限时同理：签到了也看不到任何提示，必须能补救
+  const nfBtn = $("#mon-notif");
+  if (nfBtn) nfBtn.style.display = r.notifGranted ? "none" : "";
+
   renderPending(r.pending || [], lastCheckStatus);
   loadLocations();
 }
@@ -659,6 +663,19 @@ $("#poll").addEventListener("change", (e) => {
   loadMonitor();
 });
 
+$("#mon-notif").addEventListener("click", () => {
+  const r = JSON.parse(native.requestNotificationPermission());
+  if (!r.ok) {
+    log(`申请通知权限失败：${r.error}`, "er");
+  } else if (r.granted) {
+    log("通知权限已经有了", "ok");
+  } else if (r.fallback) {
+    log("系统不再弹授权框了 —— 已打开本应用的通知设置，手动打开「允许通知」", "wa");
+  } else {
+    log("已弹出通知权限请求，点「允许」", "ok");
+  }
+  loadMonitor();
+});
 $("#mon-whitelist").addEventListener("click", () => {
   const r = JSON.parse(native.requestIgnoreBattery());
   if (!r.ok) {
