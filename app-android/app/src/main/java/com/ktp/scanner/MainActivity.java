@@ -10,6 +10,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.net.Uri;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
@@ -17,6 +18,8 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
+import android.provider.Settings;
 import android.util.Base64;
 import android.view.View;
 import android.view.Window;
@@ -309,6 +312,22 @@ public class MainActivity extends Activity {
             == PackageManager.PERMISSION_GRANTED
         || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)
             == PackageManager.PERMISSION_GRANTED;
+  }
+
+  /**
+   * 是否已在系统的「电池优化」白名单里。
+   *
+   * 唤醒锁只能让 CPU 不睡；但如果 ROM 直接**杀进程**（国产系统常见），
+   * 那锁也没用。白名单是防杀的另一半。
+   */
+  private boolean isIgnoringBatteryOptimizations() {
+    try {
+      if (Build.VERSION.SDK_INT < 23) return true; // 6.0 以下没有 Doze
+      PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+      return pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+    } catch (Throwable t) {
+      return false;
+    }
   }
 
   /** 给这次请求挑一个 IP；返回 null 表示不发送 X-Forwarded-For。 */
@@ -686,6 +705,9 @@ public class MainActivity extends Activity {
         out.put("autoPlace", autoLoc == null ? "" : autoLoc.optString("name", ""));
         out.put("autoLat", autoLoc == null ? "" : autoLoc.optString("lat", ""));
         out.put("autoLng", autoLoc == null ? "" : autoLoc.optString("lng", ""));
+        // 息屏也能继续检查的关键：CPU 唤醒锁是否真的拿到了
+        out.put("wakeLocked", MonitorService.wakeLocked);
+        out.put("batteryIgnored", isIgnoringBatteryOptimizations());
       } catch (Exception e) {
         return errJson(String.valueOf(e.getMessage()));
       }
@@ -704,6 +726,33 @@ public class MainActivity extends Activity {
       long ms = Math.max(5, Math.min(120, seconds)) * 1000L;
       prefs.edit().putLong("pollIntervalMs", ms).apply();
       return "{\"ok\":true}";
+    }
+
+    /**
+     * 申请加入系统的「电池优化」白名单（会弹系统的确认框）。
+     *
+     * 为什么需要：唤醒锁只解决"CPU 睡觉"，解决不了"ROM 直接杀进程"。
+     * 国产系统（小米/华为/OPPO/vivo）杀后台非常激进，白名单是必须的一步。
+     */
+    @JavascriptInterface
+    public String requestIgnoreBattery() {
+      try {
+        if (Build.VERSION.SDK_INT >= 23) {
+          Intent i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+          i.setData(Uri.parse("package:" + getPackageName()));
+          startActivity(i);
+          return "{\"ok\":true}";
+        }
+        return errJson("这个 Android 版本没有电池优化白名单");
+      } catch (Exception e) {
+        // 部分 ROM 没有这个弹窗，退回到电池优化列表页让用户自己找
+        try {
+          startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+          return "{\"ok\":true,\"fallback\":true}";
+        } catch (Exception e2) {
+          return errJson("打不开系统设置：" + e2.getMessage());
+        }
+      }
     }
 
     // ---------------------------------------------------------- 签到位置库

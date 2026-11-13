@@ -191,6 +191,12 @@ function loadMonitor() {
   lines.push(r.running ? "● 监控运行中" : "○ 未运行");
   if (when) lines.push(`上次检查：${when}`);
   if (r.status) lines.push(r.status);
+  if (r.running) {
+    // 息屏能不能继续检查，就看这把锁有没有拿到（见 MonitorService.acquireWakeLock）
+    lines.push(
+      r.wakeLocked ? "● 已保持唤醒：息屏后仍会按时检查" : "⚠️ 没拿到唤醒锁，息屏后可能停止检查",
+    );
+  }
   if (r.running && !r.notifGranted) lines.push("⚠️ 没有通知权限，收不到提醒");
 
   const el = $("#mon-status");
@@ -207,6 +213,10 @@ function loadMonitor() {
   }
 
   renderAutoSignHint(r);
+
+  // 不在电池优化白名单时，给一个直接申请的入口（国产 ROM 会杀前台服务）
+  const wlBtn = $("#mon-whitelist");
+  if (wlBtn) wlBtn.style.display = r.batteryIgnored ? "none" : "";
 
   renderPending(r.pending || [], lastCheckStatus);
   loadLocations();
@@ -649,6 +659,17 @@ $("#poll").addEventListener("change", (e) => {
   loadMonitor();
 });
 
+$("#mon-whitelist").addEventListener("click", () => {
+  const r = JSON.parse(native.requestIgnoreBattery());
+  if (!r.ok) {
+    log(`打开电池优化设置失败：${r.error}`, "er");
+  } else if (r.fallback) {
+    log("已打开系统的电池优化列表 —— 找到「课堂派签到」，选「不限制 / 允许后台运行」", "ok");
+  } else {
+    log("已弹出系统的电池优化确认框，点「允许」即可", "ok");
+  }
+  loadMonitor();
+});
 $("#mon-start").addEventListener("click", () => {
   const r = JSON.parse(native.startMonitor());
   if (r.ok) {

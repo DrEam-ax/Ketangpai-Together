@@ -54,6 +54,8 @@ const MOCK = `
   var PRIMARY = "小明";   // 主成员（有状态：切换后 getMonitor 要能反映出来）
   var SIGNED = 0;         // signLocationNow 被调用了几次
   var PEND_SIGNED = false; // 模拟"监控已经自动签掉了"
+  var WAKE = true;         // 唤醒锁是否拿到
+  var BATT_OK = false;     // 是否已在电池优化白名单
   window.Android = {
     listAccounts: () => JSON.stringify(ACCOUNTS),
     getSettings: () => JSON.stringify({ mode: "perAccount", sharedIp: "", accounts: ACCOUNTS, coordMode: COORD }),
@@ -81,6 +83,8 @@ const MOCK = `
     getMonitor: () => JSON.stringify({
       ok: true,
       primary: PRIMARY,
+      wakeLocked: WAKE,
+      batteryIgnored: BATT_OK,
       autoPlace: ACTIVE,
       autoLat: "39.904200",
       autoLng: "116.407400",
@@ -101,6 +105,7 @@ const MOCK = `
     }),
     setPrimary: (k) => { PRIMARY = k; return '{"ok":true}'; },
     setPollSeconds: () => '{"ok":true}',
+    requestIgnoreBattery: () => '{"ok":true}',
     setRoomLocation: () => '{"ok":true}',
     // 位置库做**有状态**的假实现 —— 这样交互验证（#loctest）才有意义：
     // 选中/新建/回填/删除之后，listLocations 会返回更新后的数据。
@@ -580,6 +585,38 @@ const FRAME = `<!doctype html>
       w.ACTIVE = "";
       ps.dispatchEvent(new Event("change"));
       out.hintNoPlace = (d.getElementById("auto-sign-hint") || {}).textContent || "";
+
+      out.calls = w.__calls || [];
+      sendDiag();
+      return;
+    }
+
+    // ==== 验证（#waketest）：息屏稳定性的两个信号
+    //   1) 唤醒锁拿到了 -> 状态里要有"已保持唤醒"
+    //   2) 不在电池优化白名单 -> 显示申请按钮；在白名单 -> 隐藏
+    if (window.location.hash === "#waketest") {
+      d.querySelector('#tabbar .tab[data-tab="settings"]').click();
+      var mb2 = d.getElementById("monbox");
+      if (mb2) mb2.open = true;
+
+      var st = d.getElementById("mon-status");
+      out.statusText = st ? st.textContent : "";
+      out.showsWakelock = /已保持唤醒/.test(out.statusText);
+
+      var wb = d.getElementById("mon-whitelist");
+      out.whitelistVisibleWhenNotIgnored = wb ? wb.style.display !== "none" : null;
+
+      // 白名单已加入后，按钮应隐藏
+      w.BATT_OK = true;
+      var ps2 = d.getElementById("primary");
+      ps2.dispatchEvent(new Event("change"));
+      out.whitelistVisibleWhenIgnored = wb ? wb.style.display !== "none" : null;
+
+      // 唤醒锁拿不到时，状态里要有警告
+      w.WAKE = false;
+      ps2.dispatchEvent(new Event("change"));
+      out.statusWhenNoWakelock = (d.getElementById("mon-status") || {}).textContent || "";
+      out.warnsNoWakelock = /没拿到唤醒锁/.test(out.statusWhenNoWakelock);
 
       out.calls = w.__calls || [];
       sendDiag();

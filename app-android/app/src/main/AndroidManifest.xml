@@ -10,6 +10,8 @@
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
   <uses-permission android:name="android.permission.WAKE_LOCK" />
+  <!-- 申请加入电池优化白名单：国产 ROM 会杀后台，唤醒锁救不了被杀掉的进程 -->
+  <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
   <!-- 只为「读当前位置填教室坐标」（站在教室里点一下就能存下准确坐标）。
        定位签到本身**不读 GPS** —— 坐标是请求体里的参数，见 CheckinHelper 的说明。 -->
   <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />

@@ -12,6 +12,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.IBinder;
+import android.os.PowerManager;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -74,6 +75,10 @@ public class MonitorService extends Service {
   private final Set<String> notified = new HashSet<>();
   /** 已自动签过的「主成员|attenceid」（见 loadAutoSigned 的说明） */
   private final Set<String> autoSigned = new HashSet<>();
+  /** 让息屏也能继续检查的那把锁（见 acquireWakeLock） */
+  private PowerManager.WakeLock wakeLock;
+  /** 唤醒锁是否真的持有中（界面据此告诉用户"息屏也会继续"） */
+  static volatile boolean wakeLocked = false;
 
   @Override
   public void onCreate() {
@@ -91,6 +96,7 @@ public class MonitorService extends Service {
   public int onStartCommand(Intent intent, int flags, int startId) {
     String action = intent == null ? ACTION_START : intent.getAction();
     if (ACTION_STOP.equals(action)) {
+      releaseWakeLock(); // 先放锁再停，别等 onDestroy
       stopSelf();
       return START_NOT_STICKY;
     }
@@ -118,6 +124,7 @@ public class MonitorService extends Service {
     }
 
     startForeground(ID_MONITOR, buildMonitorNotification(null));
+    acquireWakeLock(); // ← 息屏也继续跑的关键，见 acquireWakeLock 的说明
     running = true;
     lastStatus = "已启动，正在检查…";
     handler.removeCallbacksAndMessages(null);
@@ -132,6 +139,44 @@ public class MonitorService extends Service {
     return START_STICKY;
   }
 
+  /**
+   * 拿一把「CPU 部分唤醒锁」，让息屏后定时器还能按时触发。
+   *
+   * 为什么必须有它（这是最容易误判的一处）：
+   *   前台服务只保证**进程不被杀**，不保证 CPU 不休眠。
+   *   而 handler.postDelayed 是按 uptimeMillis 计时的 —— **CPU 深度睡眠时它不走**。
+   *   所以没有这把锁时：息屏一会儿 → 手机睡了 → 下一次「检查」要等亮屏才补上，
+   *   老师在那段时间开的签到就漏了。
+   *
+   * 代价是耗电（屏幕关着、CPU 醒着，还要每 10 秒发一轮请求）。
+   * 所以：只在监控运行期间持有；停止/销毁立刻释放；另外带 12 小时上限，
+   * 万一用户忘了关，也不至于把电耗干。
+   */
+  private void acquireWakeLock() {
+    try {
+      if (wakeLock == null) {
+        PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+        if (pm == null) return;
+        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ktp:monitor");
+        wakeLock.setReferenceCounted(false);
+      }
+      // 非引用计数的锁重复 acquire 只是刷新超时时间，是安全的
+      wakeLock.acquire(12 * 60 * 60 * 1000L);
+      wakeLocked = true;
+    } catch (Exception e) {
+      wakeLocked = false;
+      lastStatus = "拿不到唤醒锁（息屏后可能停止检查）：" + e.getMessage();
+    }
+  }
+
+  private void releaseWakeLock() {
+    try {
+      if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
+    } catch (Exception ignored) {
+    }
+    wakeLocked = false;
+  }
+
   /** 轮询间隔：界面可调，存 prefs；有下限保护，避免被填成 0 把服务打死。 */
   private long pollIntervalMs() {
     long v = prefs.getLong("pollIntervalMs", DEFAULT_POLL_MS);
@@ -142,6 +187,7 @@ public class MonitorService extends Service {
   public void onDestroy() {
     running = false;
     lastStatus = "已停止";
+    releaseWakeLock(); // 一定要放，否则停掉监控还在耗电
     if (handler != null) handler.removeCallbacksAndMessages(null);
     if (thread != null) {
       thread.quitSafely();
@@ -298,6 +344,8 @@ public class MonitorService extends Service {
   }
 
   private void pollOnce() {
+    // 每轮重新拿一次：既能把 12 小时的上限往后滚，也能在系统回收过锁之后补回来
+    acquireWakeLock();
     try {
       List<String[]> ongoing = scanOngoing(this);
       lastCheckAt = System.currentTimeMillis();
