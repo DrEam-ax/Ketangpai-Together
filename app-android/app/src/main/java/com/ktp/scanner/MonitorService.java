@@ -79,6 +79,8 @@ public class MonitorService extends Service {
   private PowerManager.WakeLock wakeLock;
   /** 唤醒锁是否真的持有中（界面据此告诉用户"息屏也会继续"） */
   static volatile boolean wakeLocked = false;
+  /** 上一次发出去的常驻通知正文（内容没变就不重发） */
+  private String lastMonitorText = "";
 
   @Override
   public void onCreate() {
@@ -530,9 +532,26 @@ public class MonitorService extends Service {
     if (nm != null) nm.notify(ID_ALERT, b.build());
   }
 
+  /**
+   * 更新常驻通知。
+   *
+   * ⚠️ 只在**文字真的变了**的时候才 notify —— 之前每轮都无脑重发一次，
+   * 结果没检测到任何签到、状态一直是「正常」，通知还是每 10 秒被顶到最上面、
+   * 「刚刚」一直刷新，看着就跟一直在弹通知一样（用户反馈"很烦"）。
+   */
   private void updateMonitorNotification(String status) {
+    String text = monitorText(status);
+    if (text.equals(lastMonitorText)) return; // 没变化就别打扰
+    lastMonitorText = text;
     NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
     if (nm != null) nm.notify(ID_MONITOR, buildMonitorNotification(status));
+  }
+
+  /** 常驻通知正文：主成员 + 结论。 */
+  private String monitorText(String status) {
+    JSONObject acc = KtpApi.primaryAccount(prefs);
+    String who = acc == null ? "未选主成员" : acc.optString("name", acc.optString("key", ""));
+    return (who.isEmpty() ? "" : who + " · ") + (status == null ? "正在检查…" : status);
   }
 
   private Notification buildMonitorNotification(String status) {
@@ -541,9 +560,6 @@ public class MonitorService extends Service {
             ? new Notification.Builder(this, CHANNEL_MONITOR)
             : new Notification.Builder(this);
 
-    JSONObject acc = KtpApi.primaryAccount(prefs);
-    String who = acc == null ? "未选主成员" : acc.optString("name", acc.optString("key", ""));
-
     PendingIntent tap =
         PendingIntent.getActivity(
             this,
@@ -551,14 +567,16 @@ public class MonitorService extends Service {
             new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
-    return b.setSmallIcon(R.drawable.ic_notify)
+    b.setSmallIcon(R.drawable.ic_notify)
         .setContentTitle("课堂派签到监控中")
-        .setContentText((who.isEmpty() ? "" : who + " · ") + (status == null ? "正在检查…" : status))
+        .setContentText(monitorText(status))
         .setOngoing(true)
         .setPriority(Notification.PRIORITY_LOW)
-        .setOnlyAlertOnce(true) // 每轮都会更新，别反复提示
-        .setContentIntent(tap)
-        .build();
+        .setOnlyAlertOnce(true) // 即使更新也不要响铃/震动
+        .setShowWhen(false) // 不显示"刚刚"，免得更新时间看着像新通知
+        .setContentIntent(tap);
+    // 静音靠通道：CHANNEL_MONITOR 是 IMPORTANCE_LOW（无声、不弹横幅，只在状态栏留图标）
+    return b.build();
   }
 
   private void createChannels() {
