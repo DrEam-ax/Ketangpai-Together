@@ -634,6 +634,32 @@ const FRAME = `<!doctype html>
       return;
     }
 
+    // ==== 验证（#secrettest）：勾了「包含密码」就该提示含密码
+    if (window.location.hash === "#secrettest") {
+      d.querySelector('#tabbar .tab[data-tab="settings"]').click();
+      var mbox2 = d.getElementById("migratebox");
+      if (mbox2) mbox2.open = true;
+
+      d.querySelectorAll("#exp-pick .pick")[0].querySelector("input").click();
+      var sec = d.getElementById("exp-secrets");
+
+      sec.checked = true;
+      d.getElementById("exp-copy").click();
+      out.hintWithSecrets = (d.getElementById("migrate-hint") || {}).textContent || "";
+      // 注意「不含密码」里也含「含密码」三个字，所以两个条件一起判断
+      out.saysHasPwd =
+        /含密码/.test(out.hintWithSecrets) && !/不含密码/.test(out.hintWithSecrets);
+
+      sec.checked = false;
+      d.getElementById("exp-copy").click();
+      out.hintNoSecrets = (d.getElementById("migrate-hint") || {}).textContent || "";
+      out.saysNoPwd = /不含密码/.test(out.hintNoSecrets);
+
+      out.calls = w.__calls || [];
+      sendDiag();
+      return;
+    }
+
     sendDiag();
 
     function sendDiag() {

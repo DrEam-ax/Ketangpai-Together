@@ -538,6 +538,9 @@ public class MainActivity extends Activity {
                 Base64.URL_SAFE | Base64.NO_WRAP);
         out.put("ok", true);
         out.put("count", list.length());
+        // 单独回一个 withSecrets 给界面用 —— 之前只写进了编码后的 payload，
+        // 界面读 r.withSecrets 永远是 undefined，于是不管勾没勾都提示"不含密码"。
+        out.put("withSecrets", withSecrets);
         out.put("payload", "KTP1:" + code);
       } catch (Exception e) {
         return errJson(String.valueOf(e.getMessage()));
