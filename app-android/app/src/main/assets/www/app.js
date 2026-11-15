@@ -1116,6 +1116,27 @@ function guardPasswordMask() {
   }
 }
 
+/**
+ * 设置页最底部那行版本号。
+ *
+ * 为什么要有它：朋友们装的是不同版本，界面上不显示的话根本对不上号 ——
+ * "我这里是这样的啊" / "我这儿没这个按钮" 这类对话全靠它。
+ */
+function renderVersion() {
+  const el = $("#app-version");
+  if (!el) return;
+  let v;
+  try {
+    v = JSON.parse(native.getVersion());
+  } catch {
+    return;
+  }
+  if (!v.ok) {
+    el.textContent = "当前版本号：未知";
+    return;
+  }
+  el.textContent = `当前版本号：${v.versionName}`;
+}
 (function main() {
   $("#env").textContent = native ? "原生扫码 · 原生网络" : "bridge 不可用";
   if (!native) {
@@ -1134,6 +1155,7 @@ function guardPasswordMask() {
   switchTab(tab);
 
   guardPasswordMask();
+  renderVersion();
   loadSettings();
   loadAccounts();
   loadMonitor();

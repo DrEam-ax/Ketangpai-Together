@@ -475,6 +475,13 @@ summary {
   -webkit-text-security: disc;
 }
 
+/* 设置页最底部的版本号：和其它提示小字同样的灰/字号，只是居中当页脚 */
+.verline {
+  text-align: center;
+  padding: 6px 0 10px;
+  opacity: 0.85;
+}
+
 /* ---------------- 工具类 ---------------- */
 
 /* 成员迁移：选要导出的人，一行三个小框 */

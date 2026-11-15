@@ -8,6 +8,7 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
@@ -737,6 +738,28 @@ public class MainActivity extends Activity {
       long ms = Math.max(5, Math.min(120, seconds)) * 1000L;
       prefs.edit().putLong("pollIntervalMs", ms).apply();
       return "{\"ok\":true}";
+    }
+
+    /**
+     * 当前版本号（设置页最底部那行小字用）。
+     *
+     * 朋友们装的老版本没法自证是哪一个 —— 都显示出来，对着念数字最快。
+     * 从 PackageManager 读，不依赖 BuildConfig（后者在 AGP 8 里默认不一定生成）。
+     */
+    @JavascriptInterface
+    public String getVersion() {
+      JSONObject out = new JSONObject();
+      try {
+        PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
+        out.put("ok", true);
+        out.put("versionName", pi.versionName == null ? "未知" : pi.versionName);
+        out.put(
+            "versionCode",
+            Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : (long) pi.versionCode);
+      } catch (Exception e) {
+        return errJson(String.valueOf(e.getMessage()));
+      }
+      return out.toString();
     }
 
     /**

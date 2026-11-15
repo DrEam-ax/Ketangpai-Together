@@ -108,6 +108,7 @@ const MOCK = `
     setPollSeconds: () => '{"ok":true}',
     requestIgnoreBattery: () => '{"ok":true}',
     requestNotificationPermission: () => '{"ok":true}',
+    getVersion: () => JSON.stringify({ ok: true, versionName: "0.8.4", versionCode: 43 }),
     setRoomLocation: () => '{"ok":true}',
     // 位置库做**有状态**的假实现 —— 这样交互验证（#loctest）才有意义：
     // 选中/新建/回填/删除之后，listLocations 会返回更新后的数据。
@@ -660,6 +661,26 @@ const FRAME = `<!doctype html>
       return;
     }
 
+    // ==== 验证（#verlinetest）：设置页最底部那行版本号
+    if (window.location.hash === "#verlinetest") {
+      d.querySelector('#tabbar .tab[data-tab="settings"]').click();
+      var ve = d.getElementById("app-version");
+      out.versionText = ve ? ve.textContent : "(没有这个元素)";
+      out.versionClass = ve ? ve.className : "";
+      out.isDimSmall = ve ? /dim/.test(ve.className) && /small/.test(ve.className) : false;
+      var rect = ve ? ve.getBoundingClientRect() : null;
+      var cards = d.querySelectorAll("#pane-settings .card");
+      var lastCard = cards[cards.length - 1];
+      out.belowLastCard =
+        rect && lastCard ? rect.top >= lastCard.getBoundingClientRect().bottom - 1 : null;
+      var cs2 = ve ? w.getComputedStyle(ve) : null;
+      out.color = cs2 ? cs2.color : "";
+      out.fontSize = cs2 ? cs2.fontSize : "";
+      out.textAlign = cs2 ? cs2.textAlign : "";
+      out.calls = [];
+      sendDiag();
+      return;
+    }
     sendDiag();
 
     function sendDiag() {
