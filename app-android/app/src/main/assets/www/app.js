@@ -301,12 +301,18 @@ function signKey(attenceId) {
 
 function paintPending(box, list) {
   if (!box) return;
-  // 签名里必须带两样东西：
+  // 签名里必须带三样东西：
   //   1) 主成员 —— 切了人就得重绘，否则上一个人的「已签到 ✓」会一直留着
   //   2) 每条的已签状态 —— 监控在后台自动签掉之后，id 没变但状态变了，
   //      不放进签名就不会重绘，按钮还显示「立即签到」（用户会以为没签上）
+  //   3) 勾选人数 —— 按钮上写着「立即签到（N 人）」，勾选变了要跟着变
+  const selCount = state.keys.size;
   const sig =
-    (state.primary || "") + "#" + list.map((x) => x.id + (x.signed ? "!" : "")).join(",");
+    (state.primary || "") +
+    "#" +
+    selCount +
+    "#" +
+    list.map((x) => x.id + (x.signed ? "!" : "")).join(",");
   if (box.dataset.sig === sig) return; // 真的没变就不重绘，免得按钮点到一半被重建
   box.dataset.sig = sig;
   box.innerHTML = "";
@@ -317,34 +323,58 @@ function paintPending(box, list) {
     const kind = KIND[it.type] || "签到";
     // signed=true 是监控自动签掉之后原生告诉我们的；signedKeys 是用户手动点的
     const done = it.signed === true || (it.type === "2" && signedKeys.has(signKey(it.id)));
+    // 勾了几个人就签几个人（和扫码多签一致的思路）
+    const idleText = selCount > 1 ? `立即签到（${selCount} 人）` : "立即签到";
     el.innerHTML =
       `<span class="who2">${esc(it.course)}<br /><span class="kind">${esc(kind)}${
         it.title ? " · " + esc(it.title) : ""
       }</span></span>` +
       (it.type === "2"
-        ? `<button class="mini" data-sign="${esc(it.id)}"${done ? " disabled" : ""}>${
-            done ? "已签到 ✓" : "立即签到"
-          }</button>`
+        ? `<button class="mini" data-sign="${esc(it.id)}" data-keys="${selCount}"${
+            done ? " disabled" : ""
+          }>${done ? "已签到 ✓" : idleText}</button>`
         : "");
     box.appendChild(el);
   }
   box.querySelectorAll("button[data-sign]").forEach((b) =>
     b.addEventListener("click", () => {
+      const idle = Number(b.dataset.keys) > 1 ? `立即签到（${b.dataset.keys} 人）` : "立即签到";
       b.disabled = true;
       b.textContent = "提交中…";
-      const r = JSON.parse(native.signLocationNow(b.dataset.sign));
-      if (r.ok) {
+
+      // 勾了几个人就签几个人（和扫码多签一致）
+      const keys = [...state.keys];
+      const r = JSON.parse(native.signLocationAll(b.dataset.sign, JSON.stringify(keys)));
+
+      if (!r.ok || !r.okCount) {
+        b.disabled = false;
+        b.textContent = idle;
+        const first = (r.results || []).find((x) => !x.ok);
+        log(`定位签到失败：${(first && first.message) || r.message || "未知原因"}`, "er");
+        return;
+      }
+
+      // 逐个人报结果 —— 谁没签上、服务端给的原因是什么，一目了然
+      for (const row of r.results || []) {
+        log(
+          `定位签到 ${row.label}：${row.ok ? "成功" : "失败（" + row.message + "）"}`,
+          row.ok ? "ok" : "er",
+        );
+      }
+
+      const allOk = r.okCount === r.total;
+      if (allOk) {
         signedKeys.add(signKey(b.dataset.sign));
         b.textContent = "已签到 ✓";
-        log(
-          `定位签到成功${r.place ? `（位置「${r.place}」）` : ""}：报的坐标 ${r.lat}, ${r.lng}`,
-          "ok",
-        );
       } else {
+        // 部分成功：保持可点，好让用户补签失败的那几个
         b.disabled = false;
-        b.textContent = "立即签到";
-        log(`定位签到失败：${r.message}`, "er");
+        b.textContent = `已签 ${r.okCount}/${r.total}`;
       }
+      log(
+        `定位签到 ${r.okCount}/${r.total} 成功${r.place ? `（位置「${r.place}」）` : ""}，坐标 ${r.lat}, ${r.lng}`,
+        allOk ? "ok" : "wa",
+      );
     }),
   );
 }

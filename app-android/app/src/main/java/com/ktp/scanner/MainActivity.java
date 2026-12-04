@@ -1025,6 +1025,35 @@ public class MainActivity extends Activity {
     }
 
     /**
+     * 用「GPS 签到」页**勾选的人**一起签这条定位签到（像扫码多签那样）。
+     *
+     * 每个账号各自独立发一次请求（自己的 token、自己的假 IP），
+     * 所以某人不在该课程 / 已经签过，只会让那一行失败，不影响其他人。
+     *
+     * @param keysJson 要签的账号 key（JSON 数组）；空 = 全部账号
+     */
+    @JavascriptInterface
+    public String signLocationAll(String attenceId, String keysJson) {
+      try {
+        Set<String> only = null;
+        if (keysJson != null && !keysJson.trim().isEmpty()) {
+          only = new HashSet<>();
+          JSONArray k = new JSONArray(keysJson);
+          for (int i = 0; i < k.length(); i++) only.add(k.optString(i));
+        }
+        JSONArray arr = new JSONArray(prefs.getString("accounts", "[]"));
+        List<JSONObject> targets = new ArrayList<>();
+        for (int i = 0; i < arr.length(); i++) {
+          JSONObject a = arr.getJSONObject(i);
+          if (only == null || only.contains(a.optString("key"))) targets.add(a);
+        }
+        return CheckinHelper.signMany(MainActivity.this, attenceId, targets).toString();
+      } catch (Exception e) {
+        return errJson(String.valueOf(e.getMessage()));
+      }
+    }
+
+    /**
      * 手动检测一次：立即返回，后台线程去问主成员的每门课。
      * 结果写进 MonitorService.pendingJson，界面轮询 getMonitor() 取。
      * （不在 bridge 里同步等 —— 二十多门课问下来会卡住界面，甚至 ANR）

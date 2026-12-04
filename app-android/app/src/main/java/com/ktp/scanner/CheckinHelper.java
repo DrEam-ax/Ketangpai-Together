@@ -2,6 +2,8 @@ package com.ktp.scanner;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import java.util.List;
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
@@ -28,7 +30,7 @@ final class CheckinHelper {
 
   private CheckinHelper() {}
 
-  /** 用已保存的位置，给指定的定位签到提交一次。 */
+  /** 用已保存的位置，替**主成员**给指定的定位签到提交一次。 */
   static JSONObject signLocation(Context ctx, String attenceId) {
     try {
       SharedPreferences prefs = ctx.getSharedPreferences(MonitorService.PREFS, Context.MODE_PRIVATE);
@@ -36,11 +38,77 @@ final class CheckinHelper {
       if (coords == null) {
         return err("还没有可用的位置 —— 在「签到位置」里存一个，或点「读当前位置」");
       }
-      String lat = String.format(java.util.Locale.US, "%.6f", coords[0]);
-      String lng = String.format(java.util.Locale.US, "%.6f", coords[1]);
-
       JSONObject acc = KtpApi.primaryAccount(prefs);
       if (acc == null) return err("还没选主成员");
+
+      String lat = fmt(coords[0]);
+      String lng = fmt(coords[1]);
+      JSONObject out = signOne(prefs, attenceId, acc, lat, lng);
+      out.put("lat", lat);
+      out.put("lng", lng);
+      JSONObject a = LocationStore.active(prefs);
+      out.put("place", a == null ? "" : a.optString("name", ""));
+      return out;
+    } catch (Exception e) {
+      return err(String.valueOf(e.getMessage()));
+    }
+  }
+
+  /**
+   * 用「GPS 签到」那一页**勾选的人**一起签（像扫码多签那样）。
+   *
+   * 为什么这样安全（用户问过"有人没这门课会怎样"）：
+   *   每个账号都是**一次独立的 HTTP 请求**，带自己的 token 和自己的假 IP。
+   *   所以某人不在该课程 / 已经签过 / token 失效，只会让**他自己那一行**失败，
+   *   服务端把结果回给我们显示出来，其他人的签到不受任何影响。
+   *   （扫码多签本来就是这套逻辑，只是结果码从 state==8 换成 state==1。）
+   *
+   * @param accounts 要签的账号（已按界面勾选过滤好）
+   */
+  static JSONObject signMany(Context ctx, String attenceId, List<JSONObject> accounts) {
+    try {
+      SharedPreferences prefs = ctx.getSharedPreferences(MonitorService.PREFS, Context.MODE_PRIVATE);
+      double[] coords = LocationStore.activeCoords(prefs);
+      if (coords == null) {
+        return err("还没有可用的位置 —— 先在「签到位置」里选一个");
+      }
+      if (accounts == null || accounts.isEmpty()) return err("没有勾选任何人");
+
+      String lat = fmt(coords[0]);
+      String lng = fmt(coords[1]);
+      JSONArray results = new JSONArray();
+      int okCount = 0;
+      for (JSONObject acc : accounts) {
+        JSONObject r = signOne(prefs, attenceId, acc, lat, lng);
+        JSONObject row = new JSONObject();
+        row.put("key", acc.optString("key"));
+        row.put("label", acc.optString("name", acc.optString("key")));
+        row.put("ok", r.optBoolean("ok"));
+        row.put("message", r.optString("message"));
+        if (r.optBoolean("ok")) okCount++;
+        results.put(row);
+      }
+
+      JSONObject out = new JSONObject();
+      out.put("ok", okCount > 0);
+      out.put("okCount", okCount);
+      out.put("total", accounts.size());
+      out.put("results", results);
+      out.put("lat", lat);
+      out.put("lng", lng);
+      JSONObject a = LocationStore.active(prefs);
+      out.put("place", a == null ? "" : a.optString("name", ""));
+      return out;
+    } catch (Exception e) {
+      return err(String.valueOf(e.getMessage()));
+    }
+  }
+
+  /** 替**某一个**账号提交一次定位签到（坐标由调用方算好）。 */
+  private static JSONObject signOne(
+      SharedPreferences prefs, String attenceId, JSONObject acc, String lat, String lng) {
+    JSONObject out = new JSONObject();
+    try {
       String ip = KtpApi.ipForAccount(prefs, acc);
       String token = KtpApi.ensureToken(prefs, acc, ip);
 
@@ -58,18 +126,22 @@ final class CheckinHelper {
       int state = data == null ? -1 : data.optInt("state", -1);
       boolean ok = state == 1;
 
-      JSONObject out = new JSONObject();
       out.put("ok", ok);
       out.put("state", state);
       out.put("message", res.optString("message", ok ? "签到成功" : "签到失败"));
-      out.put("lat", lat);
-      out.put("lng", lng);
-      JSONObject a = LocationStore.active(prefs);
-      out.put("place", a == null ? "" : a.optString("name", ""));
-      return out;
     } catch (Exception e) {
-      return err(String.valueOf(e.getMessage()));
+      // 注意：catch 块里的 put 本身也会抛 JSONException，得就地吞掉
+      try {
+        out.put("ok", false);
+        out.put("message", String.valueOf(e.getMessage()));
+      } catch (Exception ignored) {
+      }
     }
+    return out;
+  }
+
+  private static String fmt(double v) {
+    return String.format(java.util.Locale.US, "%.6f", v);
   }
 
   private static JSONObject err(String message) {

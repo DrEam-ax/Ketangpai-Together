@@ -57,6 +57,7 @@ const MOCK = `
   var WAKE = true;         // 唤醒锁是否拿到
   var BATT_OK = false;     // 是否已在电池优化白名单
   var NOTIF_OK = true;     // 通知权限
+  var FAIL_KEYS = [];      // 模拟"这些人不在该课程、签不上"
   window.Android = {
     listAccounts: () => JSON.stringify(ACCOUNTS),
     getSettings: () => JSON.stringify({ mode: "perAccount", sharedIp: "", accounts: ACCOUNTS, coordMode: COORD }),
@@ -141,7 +142,26 @@ const MOCK = `
     startLocating: () => JSON.stringify({ ok: true, providers: "gps network", gpsOn: true }),
     stopLocatingNow: () => '{"ok":true}',
     checkGpsNow: () => { ONESHOT++; return '{"ok":true}'; },
-    signLocationNow: () => { SIGNED++; return JSON.stringify({ ok: true, state: 1, message: "签到成功", lat: "39.904200", lng: "116.407400" }); },
+    signLocationAll: (attenceId, keysJson) => {
+      const keys = keysJson ? JSON.parse(keysJson) : [];
+      const picked = keys.length ? ACCOUNTS.filter((a) => keys.includes(a.key)) : ACCOUNTS;
+      const results = picked.map((a) => ({
+        key: a.key,
+        label: a.name,
+        ok: !FAIL_KEYS.includes(a.key),
+        message: FAIL_KEYS.includes(a.key) ? "您不是该课程成员" : "签到成功",
+      }));
+      const okCount = results.filter((r) => r.ok).length;
+      return JSON.stringify({
+        ok: okCount > 0,
+        okCount,
+        total: picked.length,
+        results,
+        lat: "39.904200",
+        lng: "116.407400",
+        place: "二教305",
+      });
+    },    signLocationNow: () => { SIGNED++; return JSON.stringify({ ok: true, state: 1, message: "签到成功", lat: "39.904200", lng: "116.407400" }); },
     startMonitor: () => '{"ok":true}',
     stopMonitor: () => '{"ok":true}',
     submitQr: (keys, tid, exp) => JSON.stringify({
@@ -681,6 +701,36 @@ const FRAME = `<!doctype html>
       sendDiag();
       return;
     }
+    // ==== 交互验证（#gpsalltest）：GPS 多人一起签
+    //   1) 按钮上要显示勾了几个人
+    //   2) 有人签不上（比如不在该课程）时，只报他失败，其他人照样成功
+    if (window.location.hash === "#gpsalltest") {
+      d.querySelector('#tabbar .tab[data-tab="gps"]').click();
+      var btnA = function () {
+        return d.querySelector("#pending-gps button[data-sign]");
+      };
+      out.labelAll = btnA() ? btnA().textContent : "(无按钮)";
+
+      // ① 先让"小红"签不上，模拟"有人没这门课"
+      w.FAIL_KEYS = ["小红"];
+      btnA().click();
+      out.partialLabel = btnA() ? btnA().textContent : "";
+      out.partialEnabled = btnA() ? !btnA().disabled : null;
+
+      // ② 再让全部可签
+      w.FAIL_KEYS = [];
+      btnA().click();
+      out.fullLabel = btnA() ? btnA().textContent : "";
+      out.fullDisabled = btnA() ? btnA().disabled : null;
+
+      out.calls = (w.__calls || []).filter(function (c) {
+        return c.indexOf("signLocationAll(") === 0;
+      });
+      out.logLines = d.querySelectorAll("#log .line").length;
+      sendDiag();
+      return;
+    }
+
     sendDiag();
 
     function sendDiag() {
