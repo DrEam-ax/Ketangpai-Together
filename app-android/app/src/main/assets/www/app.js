@@ -248,8 +248,9 @@ const KIND = { 1: "数字码签到", 2: "定位签到", 3: "扫码签到", 4: "�
 /**
  * 「签到提醒」里检查频率下面那行小字：说明自动签到会用哪个地点。
  *
- * 没选位置时必须说清楚"不会自动签" —— 否则用户开了监控以为万无一失，
- * 结果定位签到没被处理，就白等了。
+ * 没选位置时必须说清楚"定位签到不会自动签" —— 否则用户开了监控以为万无一失，
+ * 结果定位签到没被处理，就白等了。但要强调**数字码不受影响**：
+ * 那个不需要位置，照样会自动签（码能自己读到）。
  */
 function renderAutoSignHint(r) {
   const el = $("#auto-sign-hint");
@@ -257,11 +258,11 @@ function renderAutoSignHint(r) {
   const place = r.autoPlace || "";
   if (!place) {
     el.textContent =
-      "当前没有选签到位置 —— 定位签到不会自动签（去「GPS 签到 → 签到位置」选一个）";
+      "当前没有选签到位置 —— GPS 签到不会自动签（去「GPS 签到 → 签到位置」选一个）；数字码签到不受影响，仍会自动签";
     el.style.color = "var(--warn)";
     return;
   }
-  el.textContent = `当前签到位置：${place}，如发现 GPS 签到，将使用该地点自动签到`;
+  el.textContent = `当前签到位置：${place}。发现 GPS 签到用它自动签，数字码签到自动读码直接签`;
   el.style.color = "";
 }
 
@@ -465,11 +466,13 @@ function renderDigit(r) {
     if (badge) badge.textContent = "";
     return;
   }
+  const signedAlready = items[0].signed === true;
   nowEl.textContent =
     `正在签到：${items[0].course}${items[0].title ? " · " + items[0].title : ""}` +
-    (items.length > 1 ? `（共 ${items.length} 条，用第一条）` : "");
+    (items.length > 1 ? `（共 ${items.length} 条，用第一条）` : "") +
+    (signedAlready ? "（主成员已自动签到 ✓）" : "");
   nowEl.style.color = "var(--ok)";
-  if (badge) badge.textContent = "已找到";
+  if (badge) badge.textContent = signedAlready ? "已签" : "已找到";
 
   // 换了考勤就重新读一次码（读不到就让用户手动输）
   if (state.digitCodeFor !== items[0].id) {

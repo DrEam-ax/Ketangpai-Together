@@ -358,9 +358,11 @@ public class MonitorService extends Service {
         return;
       }
 
-      // ---- GPS 自动签到 ----
-      // 用户提前在「GPS 签到 → 签到位置」里选好了地方，这里就用它替主成员签掉。
-      // 没有生效位置时**不签**（没坐标可报），但下面的列表照样显示出来，让人手动处理。
+      // ---- 自动签到（GPS + 数字码）----
+      // GPS：用用户提前在「GPS 签到 → 签到位置」里选好的坐标签。
+      // 数字码：码能直接从 getDigitAttence 读出来（实测学生账号也读得到），
+      //         所以也不需要任何人参与 —— 读码 → 提交，和 GPS 一样全自动。
+      // 前提不满足时不签（GPS 没位置 / 数字码读不到码），但列表照样显示，让人手动处理。
       JSONObject acc = KtpApi.primaryAccount(prefs);
       String who = acc == null ? "" : acc.optString("key", "");
       double[] coords = LocationStore.activeCoords(prefs);
@@ -380,20 +382,52 @@ public class MonitorService extends Service {
         item.put("title", o[3]);
 
         boolean gps = "2".equals(o[2]);
+        boolean digit = "1".equals(o[2]);
         boolean done = false;
         String err = null;
-        if (gps && coords != null) {
+        // 自动签到成功后通知里显示的说明（GPS 是位置，数字码是码）
+        String detail = "";
+
+        if (gps || digit) {
           String sk = who + "|" + o[1];
           if (autoSigned.contains(sk)) {
             done = true; // 前几轮已经替这个人签过了
+            detail = gps ? (placeName.isEmpty() ? "" : "位置：" + placeName) : "数字码";
           } else {
-            JSONObject r = CheckinHelper.signLocation(this, o[1]);
-            if (r.optBoolean("ok")) {
-              autoSigned.add(sk);
-              saveAutoSigned();
-              done = true;
+            JSONObject r = null;
+            if (gps) {
+              if (coords == null) {
+                err = "还没选签到位置";
+              } else {
+                r = CheckinHelper.signLocation(this, o[1]);
+                detail = placeName.isEmpty() ? "" : "位置：" + placeName;
+              }
             } else {
-              err = r.optString("message", "");
+              // 数字码：先把码读出来，读不到就没法签
+              String code = "";
+              try {
+                String ip = KtpApi.ipForAccount(prefs, acc);
+                String token = KtpApi.ensureToken(prefs, acc, ip);
+                code = KtpApi.digitCode(o[1], token, ip);
+              } catch (Exception e) {
+                err = "读码失败：" + e.getMessage();
+              }
+              if (err == null && (code == null || code.isEmpty())) {
+                err = "没读到数字码";
+              } else if (err == null) {
+                detail = "数字码：" + code;
+                r = CheckinHelper.signDigit(this, o[1], code);
+              }
+            }
+
+            if (r != null) {
+              if (r.optBoolean("ok")) {
+                autoSigned.add(sk);
+                saveAutoSigned();
+                done = true;
+              } else {
+                err = r.optString("message", "");
+              }
             }
           }
         }
@@ -401,7 +435,7 @@ public class MonitorService extends Service {
         if (done) item.put("signed", true);
         pend.put(item);
 
-        if (gps && coords != null) {
+        if (gps || digit) {
           if (done) {
             if (autoOk.length() > 0) autoOk.append('、');
             autoOk.append(o[0]);
@@ -411,7 +445,7 @@ public class MonitorService extends Service {
           }
         }
 
-        notifyOngoing(o[0], o[1], o[2], o[3], done, placeName);
+        notifyOngoing(o[0], o[1], o[2], o[3], done, detail);
         if (sb.length() > 0) sb.append('；');
         sb.append(o[0]);
       }
@@ -420,7 +454,6 @@ public class MonitorService extends Service {
       StringBuilder status = new StringBuilder("发现正在签到：" + sb);
       if (autoOk.length() > 0) status.append(" · 已自动签到：").append(autoOk);
       if (autoErr.length() > 0) status.append(" · 自动签到失败：").append(autoErr);
-      if (coords == null) status.append(" · 还没选签到位置，没有自动签到");
       lastStatus = status.toString();
       updateMonitorNotification(lastStatus);
     } catch (Exception e) {
@@ -447,7 +480,12 @@ public class MonitorService extends Service {
   // ------------------------------------------------------------------ 通知
 
   private void notifyOngoing(
-      String course, String attenceId, String type, String title, boolean autoSigned, String place) {
+      String course,
+      String attenceId,
+      String type,
+      String title,
+      boolean autoSigned,
+      String detail) {
     String dedupKey = course + "|" + attenceId;
     if (notified.contains(dedupKey)) return; // 同一次签到只提醒一次
     notified.add(dedupKey);
@@ -491,9 +529,10 @@ public class MonitorService extends Service {
 
     if (autoSigned) {
       // 已经替他签好了：绿底 + 对勾，配合 HIGH 通道就是图二那种横幅
+      // detail 已经拼好："位置：二教305" 或 "数字码：4821"
       b.setColor(0xFF34C759)
           .setContentTitle("✅ 已自动签到：" + course)
-          .setContentText(typeName + (place.isEmpty() ? "" : " · 位置：" + place))
+          .setContentText(typeName + (detail.isEmpty() ? "" : " · " + detail))
           .setStyle(
               new Notification.BigTextStyle()
                   .bigText(
@@ -502,8 +541,7 @@ public class MonitorService extends Service {
                           + "」的"
                           + typeName
                           + (title.isEmpty() ? "" : "（" + title + "）")
-                          + "\n使用位置："
-                          + (place.isEmpty() ? "签到位置" : place)));
+                          + (detail.isEmpty() ? "" : "\n" + detail)));
     } else {
       b.setContentTitle("您的「" + course + "」课程正在签到，请及时处理")
           .setContentText(typeName + (title.isEmpty() ? "" : " · " + title))

@@ -53,7 +53,8 @@ const MOCK = `
   var ONESHOT = 0;
   var PRIMARY = "小明";   // 主成员（有状态：切换后 getMonitor 要能反映出来）
   var SIGNED = 0;         // signLocationNow 被调用了几次
-  var PEND_SIGNED = false; // 模拟"监控已经自动签掉了"
+  var PEND_SIGNED = false; // 模拟"监控已经自动签掉了"（GPS 那条）
+  var PEND_SIGNED_DIGIT = false; // 同上，数字码那条
   var WAKE = true;         // 唤醒锁是否拿到
   var BATT_OK = false;     // 是否已在电池优化白名单
   var NOTIF_OK = true;     // 通知权限
@@ -103,7 +104,7 @@ const MOCK = `
       pending: [
         { course: "高等数学", id: "att1", type: "2", title: "2026.10.14", signed: PEND_SIGNED },
         { course: "大学英语（名字很长很长很长很长）", id: "att2", type: "3", title: "2026.10.14" },
-        { course: "大学物理", id: "att3", type: "1", title: "2026.12.08" },
+        { course: "大学物理", id: "att3", type: "1", title: "2026.12.08", signed: PEND_SIGNED_DIGIT },
       ],
     }),
     setPrimary: (k) => { PRIMARY = k; return '{"ok":true}'; },
@@ -752,6 +753,39 @@ const FRAME = `<!doctype html>
       return;
     }
 
+    // ==== 验证（#digitautotest）：自动签到现在也管数字码
+    //   1) 「签到提醒」里那行小字两种情况都要提到数字码
+    //   2) 数字码栏里，主成员已被自动签掉的要显示出来
+    if (window.location.hash === "#digitautotest") {
+      d.querySelector('#tabbar .tab[data-tab="settings"]').click();
+      var mb = d.getElementById("monbox");
+      if (mb) mb.open = true;
+      var ps3 = d.getElementById("primary");
+
+      out.hintWithPlace = (d.getElementById("auto-sign-hint") || {}).textContent || "";
+      out.hintMentionsDigit = /数字码/.test(out.hintWithPlace);
+
+      w.ACTIVE = null; // 没有生效位置
+      ps3.dispatchEvent(new Event("change"));
+      out.hintNoPlace = (d.getElementById("auto-sign-hint") || {}).textContent || "";
+      // 没位置时必须说清楚"GPS 不自动签，但数字码照签"
+      out.noPlaceMentionsGps = /GPS/.test(out.hintNoPlace) && /不/.test(out.hintNoPlace);
+      out.noPlaceMentionsDigit = /数字码/.test(out.hintNoPlace);
+      out.noPlaceColor = (d.getElementById("auto-sign-hint") || {}).style
+        ? d.getElementById("auto-sign-hint").style.color
+        : "";
+
+      // 数字码栏：让 att3 变成"已自动签到"
+      w.PEND_SIGNED_DIGIT = true;
+      ps3.dispatchEvent(new Event("change"));
+      d.querySelector('#tabbar .tab[data-tab="digit"]').click();
+      out.digitNow = (d.getElementById("digit-now") || {}).textContent || "";
+      out.digitShowsAutoSigned = /已自动签到/.test(out.digitNow);
+      out.digitBadge = (d.getElementById("digit-badge") || {}).textContent || "";
+
+      sendDiag();
+      return;
+    }
     // ==== 交互验证（#digittest）：数字码签到栏
     //   1) 检测到 type=1 的考勤后要显示"正在签到：课程"
     //   2) 码能自动读取并填进输入框
