@@ -753,6 +753,30 @@ const FRAME = `<!doctype html>
       return;
     }
 
+    // ==== 验证（#ictest）：底部四个 SVG 图标
+    if (window.location.hash === "#ictest") {
+      var bar = d.getElementById("tabbar");
+      out.innerWidth = w.innerWidth;
+      out.scrollWidth = d.documentElement.scrollWidth;
+      out.overflowPx = d.documentElement.scrollWidth - w.innerWidth;
+      out.barW = bar ? Math.round(bar.getBoundingClientRect().width) : null;
+      out.tabsInfo = [];
+      d.querySelectorAll("#tabbar .tab").forEach(function (b) {
+        var r = b.getBoundingClientRect();
+        var svg = b.querySelector("svg");
+        var sr = svg ? svg.getBoundingClientRect() : null;
+        out.tabsInfo.push({
+          tab: b.dataset.tab,
+          left: Math.round(r.left),
+          w: Math.round(r.width),
+          svgW: sr ? Math.round(sr.width) : null,
+          svgH: sr ? Math.round(sr.height) : null,
+          color: w.getComputedStyle(b).color,
+        });
+      });
+      sendDiag();
+      return;
+    }
     // ==== 验证（#digitautotest）：自动签到现在也管数字码
     //   1) 「签到提醒」里那行小字两种情况都要提到数字码
     //   2) 数字码栏里，主成员已被自动签掉的要显示出来

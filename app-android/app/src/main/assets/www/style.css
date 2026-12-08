@@ -103,6 +103,16 @@ main {
 .tabbar .tab .ic {
   font-size: 19px;
   line-height: 1.1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+/* 底部四个图标是内联 SVG（pattern/ 下那四个），
+   用 currentColor 描边，所以自动跟着 .tab / .tab.active 的 color 变色。 */
+.tabbar .tab .ic-svg {
+  width: 21px;
+  height: 21px;
+  display: block;
 }
 .tabbar .tab.active {
   color: var(--accent);

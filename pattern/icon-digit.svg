@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+  <!-- 数字码：井号 -->
+  <path d="M9.5 4 V20" />
+  <path d="M15.5 4 V20" />
+  <path d="M4.5 9 H19.5" />
+  <path d="M4.5 15 H19.5" />
+</svg>
