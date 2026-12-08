@@ -80,7 +80,7 @@ main {
   bottom: 0;
   z-index: 20;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   background: #12151c;
   border-top: 1px solid var(--line);
   padding-bottom: env(safe-area-inset-bottom, 0px);

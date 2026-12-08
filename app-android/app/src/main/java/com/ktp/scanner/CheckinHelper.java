@@ -77,6 +77,7 @@ final class CheckinHelper {
       String lat = fmt(coords[0]);
       String lng = fmt(coords[1]);
       JSONArray results = new JSONArray();
+      JSONArray failedKeys = new JSONArray();
       int okCount = 0;
       for (JSONObject acc : accounts) {
         JSONObject r = signOne(prefs, attenceId, acc, lat, lng);
@@ -85,7 +86,12 @@ final class CheckinHelper {
         row.put("label", acc.optString("name", acc.optString("key")));
         row.put("ok", r.optBoolean("ok"));
         row.put("message", r.optString("message"));
-        if (r.optBoolean("ok")) okCount++;
+        if (r.optBoolean("ok")) {
+          okCount++;
+        } else {
+          // 没签上的人单独给一份 key 列表，界面据此决定"还能不能再点一次补签"
+          failedKeys.put(acc.optString("key"));
+        }
         results.put(row);
       }
 
@@ -94,6 +100,7 @@ final class CheckinHelper {
       out.put("okCount", okCount);
       out.put("total", accounts.size());
       out.put("results", results);
+      out.put("failedKeys", failedKeys);
       out.put("lat", lat);
       out.put("lng", lng);
       JSONObject a = LocationStore.active(prefs);
@@ -142,6 +149,115 @@ final class CheckinHelper {
 
   private static String fmt(double v) {
     return String.format(java.util.Locale.US, "%.6f", v);
+  }
+
+  // ================================================================ 数字码签到
+
+  /**
+   * 读这条数字码考勤的码（用主成员的 token）。
+   *
+   * 实测学生账号也能读到（KtpApi.digitCode 上有说明），所以界面上可以**自动填码**，
+   * 不必非要有个人在教室念。读不到就返回空，让用户自己输。
+   */
+  static JSONObject fetchDigitCode(Context ctx, String attenceId) {
+    JSONObject out = new JSONObject();
+    try {
+      SharedPreferences prefs = ctx.getSharedPreferences(MonitorService.PREFS, Context.MODE_PRIVATE);
+      JSONObject acc = KtpApi.primaryAccount(prefs);
+      if (acc == null) return err("还没选主成员");
+      String ip = KtpApi.ipForAccount(prefs, acc);
+      String token = KtpApi.ensureToken(prefs, acc, ip);
+      String code = KtpApi.digitCode(attenceId, token, ip);
+      out.put("ok", code != null && !code.isEmpty());
+      out.put("code", code == null ? "" : code);
+      if (code == null || code.isEmpty()) out.put("message", "没读到码，手动输一下");
+    } catch (Exception e) {
+      return err(String.valueOf(e.getMessage()));
+    }
+    return out;
+  }
+
+  /** 数字码签到：替**主成员**签一次（通知上的按钮用）。 */
+  static JSONObject signDigit(Context ctx, String attenceId, String code) {
+    try {
+      SharedPreferences prefs = ctx.getSharedPreferences(MonitorService.PREFS, Context.MODE_PRIVATE);
+      String c = code == null ? "" : code.trim();
+      if (c.isEmpty()) return err("还没填数字码");
+      JSONObject acc = KtpApi.primaryAccount(prefs);
+      if (acc == null) return err("还没选主成员");
+      return digitOne(prefs, attenceId, c, acc);
+    } catch (Exception e) {
+      return err(String.valueOf(e.getMessage()));
+    }
+  }
+
+  /**
+   * 数字码签到：**勾选的人一起签**（老师念的那个码，输一次全体提交）。
+   *
+   * 和定位签到多人签一样：每人一次独立请求、各自的 token 和假 IP。
+   * 所以"某人没这门课 / 已经签过 / 码输错了"只影响他自己那一行。
+   */
+  static JSONObject signDigitMany(
+      Context ctx, String attenceId, String code, List<JSONObject> accounts) {
+    try {
+      SharedPreferences prefs = ctx.getSharedPreferences(MonitorService.PREFS, Context.MODE_PRIVATE);
+      String c = code == null ? "" : code.trim();
+      if (c.isEmpty()) return err("还没填数字码");
+      if (accounts == null || accounts.isEmpty()) return err("没有勾选任何人");
+
+      JSONArray results = new JSONArray();
+      JSONArray failedKeys = new JSONArray();
+      int okCount = 0;
+      for (JSONObject acc : accounts) {
+        JSONObject r = digitOne(prefs, attenceId, c, acc);
+        JSONObject row = new JSONObject();
+        row.put("key", acc.optString("key"));
+        row.put("label", acc.optString("name", acc.optString("key")));
+        row.put("ok", r.optBoolean("ok"));
+        row.put("message", r.optString("message"));
+        if (r.optBoolean("ok")) {
+          okCount++;
+        } else {
+          failedKeys.put(acc.optString("key"));
+        }
+        results.put(row);
+      }
+
+      JSONObject out = new JSONObject();
+      out.put("ok", okCount > 0);
+      out.put("okCount", okCount);
+      out.put("total", accounts.size());
+      out.put("results", results);
+      out.put("failedKeys", failedKeys);
+      out.put("code", c);
+      return out;
+    } catch (Exception e) {
+      return err(String.valueOf(e.getMessage()));
+    }
+  }
+
+  /** 替某个账号提交一次数字码。 */
+  private static JSONObject digitOne(
+      SharedPreferences prefs, String attenceId, String code, JSONObject acc) {
+    JSONObject out = new JSONObject();
+    try {
+      String ip = KtpApi.ipForAccount(prefs, acc);
+      String token = KtpApi.ensureToken(prefs, acc, ip);
+      JSONObject res = KtpApi.digitCheckin(attenceId, code, token, ip);
+      JSONObject data = res.optJSONObject("data");
+      int state = data == null ? -1 : data.optInt("state", -1);
+      boolean ok = state == 1;
+      out.put("ok", ok);
+      out.put("state", state);
+      out.put("message", res.optString("message", ok ? "签到成功" : "签到失败"));
+    } catch (Exception e) {
+      try {
+        out.put("ok", false);
+        out.put("message", String.valueOf(e.getMessage()));
+      } catch (Exception ignored) {
+      }
+    }
+    return out;
   }
 
   private static JSONObject err(String message) {

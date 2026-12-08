@@ -1054,6 +1054,51 @@ public class MainActivity extends Activity {
     }
 
     /**
+     * 数字码签到：用勾选的人一起提交同一个数字码（老师在大屏上念的那个）。
+     *
+     * 和 GPS 多签同一套思路：每人一次独立请求、各自的 token 和假 IP，
+     * 所以某人没这门课 / 已经签过 / 码不对，只影响他自己那一行。
+     *
+     * @param keysJson 要签的账号 key（JSON 数组）；空 = 全部账号
+     */
+    @JavascriptInterface
+    public String signDigitAll(String attenceId, String code, String keysJson) {
+      try {
+        if (code == null || code.trim().isEmpty()) {
+          return errJson("还没填数字码");
+        }
+        Set<String> only = null;
+        if (keysJson != null && !keysJson.trim().isEmpty()) {
+          only = new HashSet<>();
+          JSONArray k = new JSONArray(keysJson);
+          for (int i = 0; i < k.length(); i++) only.add(k.optString(i));
+        }
+        JSONArray arr = new JSONArray(prefs.getString("accounts", "[]"));
+        List<JSONObject> targets = new ArrayList<>();
+        for (int i = 0; i < arr.length(); i++) {
+          JSONObject a = arr.getJSONObject(i);
+          if (only == null || only.contains(a.optString("key"))) targets.add(a);
+        }
+        return CheckinHelper.signDigitMany(MainActivity.this, attenceId, code.trim(), targets)
+            .toString();
+      } catch (Exception e) {
+        return errJson(String.valueOf(e.getMessage()));
+      }
+    }
+
+    /**
+     * 读这条数字码考勤的码。
+     *
+     * 实测学生账号也能读到（见 KtpApi.digitCode 的说明），所以界面可以**自动填码** ——
+     * 不必非要有个人在教室把码念出来。读不到就让用户自己输。
+     */
+    @JavascriptInterface
+    public String fetchDigitCode(String attenceId) {
+      return CheckinHelper.fetchDigitCode(MainActivity.this, attenceId).toString();
+    }
+
+
+    /**
      * 手动检测一次：立即返回，后台线程去问主成员的每门课。
      * 结果写进 MonitorService.pendingJson，界面轮询 getMonitor() 取。
      * （不在 bridge 里同步等 —— 二十多门课问下来会卡住界面，甚至 ANR）

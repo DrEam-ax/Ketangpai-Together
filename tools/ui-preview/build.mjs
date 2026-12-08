@@ -103,6 +103,7 @@ const MOCK = `
       pending: [
         { course: "高等数学", id: "att1", type: "2", title: "2026.10.14", signed: PEND_SIGNED },
         { course: "大学英语（名字很长很长很长很长）", id: "att2", type: "3", title: "2026.10.14" },
+        { course: "大学物理", id: "att3", type: "1", title: "2026.12.08" },
       ],
     }),
     setPrimary: (k) => { PRIMARY = k; return '{"ok":true}'; },
@@ -142,7 +143,27 @@ const MOCK = `
     startLocating: () => JSON.stringify({ ok: true, providers: "gps network", gpsOn: true }),
     stopLocatingNow: () => '{"ok":true}',
     checkGpsNow: () => { ONESHOT++; return '{"ok":true}'; },
-    signLocationAll: (attenceId, keysJson) => {
+    fetchDigitCode: (id) => JSON.stringify({ ok: true, code: "4821" }),
+    signDigitAll: (attenceId, code, keysJson) => {
+      const keys = keysJson ? JSON.parse(keysJson) : [];
+      const picked = keys.length ? ACCOUNTS.filter((a) => keys.includes(a.key)) : ACCOUNTS;
+      const codeOk = code === "4821"; // 码错就全失败（和真实服务端行为一致）
+      const results = picked.map((a) => ({
+        key: a.key,
+        label: a.name,
+        ok: codeOk && !FAIL_KEYS.includes(a.key),
+        message: codeOk ? (FAIL_KEYS.includes(a.key) ? "您不是该课程成员" : "签到成功") : "考勤码不正确，请重新输入",
+      }));
+      const okCount = results.filter((r) => r.ok).length;
+      return JSON.stringify({
+        ok: okCount > 0,
+        okCount,
+        total: picked.length,
+        results,
+        failedKeys: results.filter((r) => !r.ok).map((r) => r.key),
+        code,
+      });
+    },    signLocationAll: (attenceId, keysJson) => {
       const keys = keysJson ? JSON.parse(keysJson) : [];
       const picked = keys.length ? ACCOUNTS.filter((a) => keys.includes(a.key)) : ACCOUNTS;
       const results = picked.map((a) => ({
@@ -727,6 +748,48 @@ const FRAME = `<!doctype html>
         return c.indexOf("signLocationAll(") === 0;
       });
       out.logLines = d.querySelectorAll("#log .line").length;
+      sendDiag();
+      return;
+    }
+
+    // ==== 交互验证（#digittest）：数字码签到栏
+    //   1) 检测到 type=1 的考勤后要显示"正在签到：课程"
+    //   2) 码能自动读取并填进输入框
+    //   3) 点「全部签到」→ 每人一行结果；码错就全失败
+    if (window.location.hash === "#digittest") {
+      d.querySelector('#tabbar .tab[data-tab="digit"]').click();
+      var nowEl = d.getElementById("digit-now");
+      var codeEl = d.getElementById("digit-code");
+      out.tabCount = d.querySelectorAll("#tabbar .tab").length;
+      out.nowText = nowEl ? nowEl.textContent : "";
+      out.autoCode = codeEl ? codeEl.value : "";
+      out.peopleVisible = d.getElementById("pane-people")
+        ? d.getElementById("pane-people").style.display !== "none"
+        : null;
+
+      // ① 正确码（自动填的）→ 应该全成功
+      d.getElementById("digit-sign").click();
+      out.statusOk = (d.getElementById("digit-status") || {}).textContent || "";
+      out.rowsOk = d.querySelectorAll("#digit-result .res").length;
+      out.firstRowOk = d.querySelector("#digit-result .res")
+        ? d.querySelector("#digit-result .res").className
+        : "";
+
+      // ② 错码 → 应该全失败，并显示服务端原因
+      var codeEl2 = d.getElementById("digit-code");
+      codeEl2.value = "0000";
+      d.getElementById("digit-sign").click();
+      out.statusBad = (d.getElementById("digit-status") || {}).textContent || "";
+      out.firstRowBad = d.querySelector("#digit-result .res")
+        ? d.querySelector("#digit-result .res").className
+        : "";
+      out.firstRowBadText = d.querySelector("#digit-result .res .why")
+        ? d.querySelector("#digit-result .res .why").textContent
+        : "";
+
+      out.calls = (w.__calls || []).filter(function (c) {
+        return c.indexOf("signDigitAll(") === 0 || c.indexOf("fetchDigitCode(") === 0;
+      });
       sendDiag();
       return;
     }

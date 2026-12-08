@@ -78,6 +78,39 @@ final class KtpApi {
     }
   }
 
+  /**
+   * 数字码签到（老师在大屏上念的那个数字码）：一次提交一个账号。
+   *
+   * 和定位签到是同一个接口，只是把 code 填上、不带经纬度。
+   * 成功同样是 data.state == 1。
+   */
+  static JSONObject digitCheckin(String attenceId, String code, String token, String ip)
+      throws Exception {
+    JSONObject body = new JSONObject();
+    body.put("id", attenceId);
+    body.put("code", code);
+    body.put("unusual", "");
+    body.put("clienttype", 1);
+    return call("/AttenceApi/checkin", body, token, ip);
+  }
+
+  /**
+   * 读某条数字码考勤的码。
+   *
+   * 实测（tools/exp-digit-raw.ts）：**学生账号也能读到**，返回结构是
+   * <code>{"data":{"data":{"code":"4297",...},"studentCount":5}}</code> —— 码在内层。
+   * 注意如果哪天服务端收紧权限，这里会拿不到码，那就只能靠教室里的人念。
+   */
+  static String digitCode(String attenceId, String token, String ip) throws Exception {
+    JSONObject body = new JSONObject();
+    body.put("id", attenceId);
+    JSONObject res = call("/AttenceApi/getDigitAttence", body, token, ip);
+    JSONObject outer = res.optJSONObject("data");
+    JSONObject inner = outer == null ? null : outer.optJSONObject("data");
+    if (inner == null) inner = outer; // 结构变了也能兜一下
+    return inner == null ? "" : inner.optString("code", "");
+  }
+
   /** 登录拿 token。 */
   static String login(String email, String password, String ip) throws Exception {
     JSONObject body = new JSONObject();

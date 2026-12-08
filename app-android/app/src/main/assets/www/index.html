@@ -75,7 +75,35 @@
         </div>
       </section>
 
-      <!-- ===== 栏3：设置 ===== -->
+      <!-- ===== 栏3：数字码签到 ===== -->
+      <section id="pane-digit" class="pane">
+        <div class="card">
+          <div class="head">
+            <span class="ttl">数字码签到</span>
+            <span class="count" id="digit-badge"></span>
+            <button class="mini ghost" id="digit-detect">检测</button>
+          </div>
+
+          <div class="dim small">
+            老师在大屏上念的那个数字码。会自动读取并填在下面；万一没读到（或码已经变了），
+            问一下教室里的人手动输进去。然后点「全部签到」，勾选的人一起签。
+          </div>
+
+          <div class="tip pre" id="digit-now"></div>
+          <input
+            id="digit-code"
+            inputmode="numeric"
+            autocomplete="off"
+            placeholder="数字码，例如 4821"
+            maxlength="12"
+          />
+          <button id="digit-sign">全部签到</button>
+          <div class="tip pre" id="digit-status"></div>
+          <div id="digit-result"></div>
+        </div>
+      </section>
+
+      <!-- ===== 栏4：设置 ===== -->
       <section id="pane-settings" class="pane">
         <!-- 签到提醒 -->
         <div class="card">
@@ -226,6 +254,7 @@
     <nav class="tabbar" id="tabbar">
       <button class="tab active" data-tab="scan"><span class="ic">▣</span>扫码签到</button>
       <button class="tab" data-tab="gps"><span class="ic">◎</span>GPS 签到</button>
+      <button class="tab" data-tab="digit"><span class="ic">#</span>数字码</button>
       <button class="tab" data-tab="settings"><span class="ic">⚙</span>设置</button>
     </nav>
 

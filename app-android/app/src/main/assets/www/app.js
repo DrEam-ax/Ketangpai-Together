@@ -14,6 +14,11 @@ const state = {
   oneShotSeq: 0,
   /** 当前主成员的 key（切人时待签到列表要重绘） */
   primary: "",
+  /** 数字码栏：当前要签的那条考勤 id / 课程名 */
+  digitAttence: "",
+  digitCourse: "",
+  /** 已经为哪条考勤读过码了（避免每 3 秒重复读） */
+  digitCodeFor: "",
 };
 
 /** 上一次「点击检测」的结果文案（null = 还没点过） */
@@ -222,6 +227,9 @@ function loadMonitor() {
   const nfBtn = $("#mon-notif");
   if (nfBtn) nfBtn.style.display = r.notifGranted ? "none" : "";
 
+  // 数字码栏：显示检测到的数字码签到
+  renderDigit(r);
+
   renderPending(r.pending || [], lastCheckStatus);
   loadLocations();
 }
@@ -428,11 +436,173 @@ $("#gps-check").addEventListener("click", async () => {
   }
 });
 
+// ---------------------------------------------------------------- 数字码签到
+
+/**
+ * 数字码签到栏。
+ *
+ * 流程：教室里有人看到大屏上的数字码 → 告诉用户 → 用户在 App 里输一次 →
+ * 勾选的人一起签（每人一次独立请求，某人没这门课只影响他自己）。
+ *
+ * 这条考勤是从「检测」/监控里拿到的（type=1），所以这里只用它来显示"签哪一条"，
+ * 数字码本身必须人工输入 —— 它是老师当场念出来的，接口里拿不到
+ * （getDigitAttence 是学生接口，但只有**签到人本人**能拿到自己那条的信息；
+ *   我们没有"全班数字码"这种接口）。
+ */
+function renderDigit(r) {
+  const nowEl = $("#digit-now");
+  const badge = $("#digit-badge");
+  if (!nowEl) return;
+
+  const items = (r.pending || []).filter((x) => x.type === "1");
+  state.digitAttence = items.length ? items[0].id : "";
+  state.digitCourse = items.length ? items[0].course : "";
+
+  if (!items.length) {
+    nowEl.textContent =
+      "还没找到正在进行的数字码签到 —— 点右上角「检测」（或开着监控），检测到就能签了。";
+    nowEl.style.color = "";
+    if (badge) badge.textContent = "";
+    return;
+  }
+  nowEl.textContent =
+    `正在签到：${items[0].course}${items[0].title ? " · " + items[0].title : ""}` +
+    (items.length > 1 ? `（共 ${items.length} 条，用第一条）` : "");
+  nowEl.style.color = "var(--ok)";
+  if (badge) badge.textContent = "已找到";
+
+  // 换了考勤就重新读一次码（读不到就让用户手动输）
+  if (state.digitCodeFor !== items[0].id) {
+    state.digitCodeFor = items[0].id;
+    const input = $("#digit-code");
+    if (input) input.value = "";
+    try {
+      const c = JSON.parse(native.fetchDigitCode(items[0].id));
+      if (c.ok && c.code) {
+        if (input) input.value = c.code;
+        log(`已自动读取数字码：${c.code}`, "ok");
+      } else {
+        log("没读到数字码 —— 手动输一下，或问教室里的人", "wa");
+      }
+    } catch {
+      /* 读不到就让用户手输 */
+    }
+  }
+}
+
+/** 把一串结果渲染成"每人一行"（和扫码结果同一套样式）。 */
+function renderDigitResult(res) {
+  const box = $("#digit-result");
+  if (!box) return;
+  box.innerHTML = "";
+  for (const row of res.results || []) {
+    const el = document.createElement("div");
+    el.className = "res " + (row.ok ? "ok" : "bad");
+    el.innerHTML =
+      `<span class="t">${row.ok ? "✅" : "❌"}</span>` +
+      `<span>${esc(row.label)}</span>` +
+      `<span class="why">${esc(row.ok ? "签到成功" : row.message || "失败")}</span>`;
+    box.appendChild(el);
+  }
+}
+
+/** 「检测」：和 GPS 栏那个一样的单次检测，只是这里只关心 type=1。 */
+$("#digit-detect").addEventListener("click", async () => {
+  const btn = $("#digit-detect");
+  if (btn.disabled) return;
+  const before = state.oneShotSeq || 0;
+  btn.disabled = true;
+  btn.textContent = "检测中…";
+  try {
+    const r = JSON.parse(native.checkGpsNow());
+    if (!r.ok) {
+      log("检测没启动起来：" + (r.error || ""), "er");
+      return;
+    }
+    for (let i = 0; i < 50; i++) {
+      await sleep(700);
+      let m;
+      try {
+        m = JSON.parse(native.getMonitor());
+      } catch {
+        continue;
+      }
+      state.oneShotSeq = m.oneShotSeq || 0;
+      if (state.oneShotSeq > before) {
+        renderDigit(m);
+        renderPending(m.pending || [], m.status || "");
+        log(m.status || "检测完成", "ok");
+        return;
+      }
+    }
+    log("检测超时 —— 网络可能不通", "wa");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "检测";
+  }
+});
+
+/** 「全部签到」：用刚才检测到的那条考勤 + 输入的数字码，给勾选的人一起提交。 */
+$("#digit-sign").addEventListener("click", () => {
+  const btn = $("#digit-sign");
+  if (btn.disabled) return;
+  const code = $("#digit-code").value.trim();
+  const status = $("#digit-status");
+
+  if (!state.digitAttence) {
+    status.textContent = "先点右上角「检测」找到正在进行的数字码签到";
+    log("还没找到数字码签到", "wa");
+    return;
+  }
+  if (!code) {
+    status.textContent = "数字码是空的 —— 填老师念的那个";
+    log("数字码还没填", "wa");
+    return;
+  }
+  if (state.keys.size === 0) {
+    status.textContent = "上面一个人都没勾";
+    log("没勾选任何人", "wa");
+    return;
+  }
+
+  btn.disabled = true;
+  btn.textContent = "提交中…";
+  status.textContent = "";
+  try {
+    const keys = [...state.keys];
+    const r = JSON.parse(native.signDigitAll(state.digitAttence, code, JSON.stringify(keys)));
+    if (!r.ok && !r.okCount) {
+      const first = (r.results || []).find((x) => !x.ok);
+      status.textContent = `全部失败：${(first && first.message) || r.message || "未知原因"}`;
+      log(`数字码签到失败：${(first && first.message) || r.message || ""}`, "er");
+      renderDigitResult(r);
+      return;
+    }
+    renderDigitResult(r);
+    for (const row of r.results || []) {
+      log(
+        `数字码 ${row.label}：${row.ok ? "成功" : "失败（" + row.message + "）"}`,
+        row.ok ? "ok" : "er",
+      );
+    }
+    const allOk = r.okCount === r.total;
+    // 没签上的人从勾选里去掉，方便只补签剩下的（和扫码那边的"重试换行"一个思路）
+    if (r.failedKeys && r.failedKeys.length && !allOk) {
+      for (const k of r.failedKeys) state.keys.delete(k);
+      loadAccounts();
+    }
+    status.textContent = `数字码 ${r.okCount}/${r.total} 成功（码：${code}）`;
+    log(`数字码签到 ${r.okCount}/${r.total} 成功`, allOk ? "ok" : "wa");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "全部签到";
+  }
+});
 // ---------------------------------------------------------------- 签到位置库
 
 // ---------------------------------------------------------------- 三栏切换
 
-const TABS = ["scan", "gps", "settings"];
+const TABS = ["scan", "gps", "digit", "settings"];
 
 /**
  * 切换底部三栏。
