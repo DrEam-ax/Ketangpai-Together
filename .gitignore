@@ -55,3 +55,15 @@ desktop.ini
 
 # zxing-cpp 本地编译（源码和产物都不提交，README 里有编译步骤）
 tools/zxing-cpp-build/
+
+# 图标的候选素材：只保留在用的那张（A1_phone_helper_safe.png）和生成脚本，
+# 其余 A2/B1/B2/C1/C2 和没裁过白边的原图加起来 15MB，别进仓库
+tools/icon/A1_phone_helper.png
+tools/icon/A2_*.png
+tools/icon/B1_*.png
+tools/icon/B2_*.png
+tools/icon/C1_*.png
+tools/icon/C2_*.png
+tools/icon/preview_*.png
+tools/icon/zoom_*.png
+tools/icon/size_*.png

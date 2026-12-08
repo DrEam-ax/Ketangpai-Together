@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-  <color name="ic_launcher_background">#FF165CF2</color>
+  <!-- 自适应图标的底色：从图标素材里采样出来的蓝灰（#7D9BB2），
+       和前景图自带的背景同一个色，所以启动器放大裁切时接缝看不出来。
+       换图标时用 tools/icon/make-icon.py 重新生成，它会打印新的采样值。 -->
+  <color name="ic_launcher_background">#FF7D9CB2</color>
 </resources>
