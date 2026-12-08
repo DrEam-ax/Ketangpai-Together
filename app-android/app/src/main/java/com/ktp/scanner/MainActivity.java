@@ -33,6 +33,7 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import android.widget.Toast;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -641,6 +642,43 @@ public class MainActivity extends Activity {
       } catch (Exception e) {
         return "{\"ok\":false,\"error\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}";
       }
+    }
+
+    /**
+     * 用系统浏览器打开一个链接（设置页底部那行「获取最新版」）。
+     *
+     * 为什么不直接在页面里放 &lt;a href&gt;：WebView 里点普通链接会让 **WebView 自己**
+     * 跳转走，整套界面就没了（我们没装 shouldOverrideUrlLoading 去拦它）。
+     * 所以链接做成普通元素，点了走这个桥接，交给系统浏览器。
+     *
+     * 只放行 http/https，避免被页面上的脏数据带成 file:// 之类。
+     */
+    @JavascriptInterface
+    public String openUrl(String url) {
+      final String u = url == null ? "" : url.trim();
+      if (!u.startsWith("https://") && !u.startsWith("http://")) {
+        return "{\"ok\":false,\"error\":" + JSONObject.quote("只支持 http/https 链接") + "}";
+      }
+      // startActivity 必须回主线程；失败了（比如没装浏览器）就退而求其次复制链接
+      runOnUiThread(
+          () -> {
+            try {
+              Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(u));
+              i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+              startActivity(i);
+            } catch (Exception e) {
+              try {
+                ClipboardManager cm =
+                    (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("ktp-url", u));
+                Toast.makeText(
+                        MainActivity.this, "没打开浏览器，链接已复制到剪贴板", Toast.LENGTH_LONG)
+                    .show();
+              } catch (Exception ignored) {
+              }
+            }
+          });
+      return "{\"ok\":true}";
     }
 
     /** 读剪贴板。Android 10+ 只在 App 处于前台时允许读，正好符合我们的用法。 */

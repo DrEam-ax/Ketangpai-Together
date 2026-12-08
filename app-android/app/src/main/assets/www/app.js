@@ -493,8 +493,7 @@ function renderDigit(r) {
   }
 }
 
-/** 把一串结果渲染成"每人一行"（和扫码结果同一套样式）。 */
-function renderDigitResult(res) {
+/** 把一串结果渲染成"每人一行"（和扫码结果同一套样式）。 */function renderDigitResult(res) {
   const box = $("#digit-result");
   if (!box) return;
   box.innerHTML = "";
@@ -1340,6 +1339,42 @@ function renderVersion() {
   }
   el.textContent = `当前版本号：${v.versionName}`;
 }
+
+/**
+ * 设置页底部「获取最新版」那个网址：点了用系统浏览器打开。
+ *
+ * 用桥接 openUrl 而不是 <a href> —— WebView 里点普通链接会让 WebView 自己跳走，
+ * 界面就没了（我们没写 shouldOverrideUrlLoading 去拦）。
+ * 网址文本直接从 DOM 读，避免和 HTML 里那份写重。
+ */
+function bindRepoLink() {
+  const el = $("#app-repo-url");
+  if (!el) return;
+  const open = () => {
+    const url = (el.textContent || "").trim();
+    if (!url) return;
+    try {
+      const r = JSON.parse(native.openUrl(url));
+      if (!r.ok) log(`打开链接失败：${r.error || ""}`, "wa");
+    } catch {
+      // 老版本没有这个桥接：至少把链接复制出去
+      try {
+        native.copyToClipboard(url);
+      } catch {
+        /* ignore */
+      }
+      log("这个版本还不能直接打开链接，网址已复制", "wa");
+    }
+  };
+  el.addEventListener("click", open);
+  el.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      open();
+    }
+  });
+}
+
 (function main() {
   $("#env").textContent = native ? "原生扫码 · 原生网络" : "bridge 不可用";
   if (!native) {
@@ -1359,6 +1394,7 @@ function renderVersion() {
 
   guardPasswordMask();
   renderVersion();
+  bindRepoLink();
   loadSettings();
   loadAccounts();
   loadMonitor();

@@ -111,7 +111,8 @@ const MOCK = `
     setPollSeconds: () => '{"ok":true}',
     requestIgnoreBattery: () => '{"ok":true}',
     requestNotificationPermission: () => '{"ok":true}',
-    getVersion: () => JSON.stringify({ ok: true, versionName: "0.8.4", versionCode: 43 }),
+    openUrl: (u) => JSON.stringify({ ok: true, url: u }),
+    getVersion: () => JSON.stringify({ ok: true, versionName: "0.8.9", versionCode: 48 }),
     setRoomLocation: () => '{"ok":true}',
     // 位置库做**有状态**的假实现 —— 这样交互验证（#loctest）才有意义：
     // 选中/新建/回填/删除之后，listLocations 会返回更新后的数据。
@@ -753,6 +754,39 @@ const FRAME = `<!doctype html>
       return;
     }
 
+    // ==== 验证（#repolinktest）：设置页底部那行「获取最新版」
+    //   要求：字体/颜色和版本号那行一致；网址部分蓝色（=导航选中态那个蓝）+ 下划线；
+    //        点了要真的调 openUrl，而不是让 WebView 自己跳走。
+    if (window.location.hash === "#repolinktest") {
+      d.querySelector('#tabbar .tab[data-tab="settings"]').click();
+      var line = d.getElementById("app-repo");
+      var el = d.getElementById("app-repo-url");
+      var activeTab = d.querySelector("#tabbar .tab.active");
+
+      out.versionText = (d.getElementById("app-version") || {}).textContent || "";
+      out.repoLineText = line ? line.textContent.trim() : "";
+      out.linkText = el ? el.textContent.trim() : "";
+
+      var cs = el ? w.getComputedStyle(el) : null;
+      var pcs = line ? w.getComputedStyle(line) : null;
+      out.linkColor = cs ? cs.color : "";
+      out.linkDeco = cs ? cs.textDecorationLine || cs.textDecoration : "";
+      out.isUnderlined = /underline/.test(out.linkDeco);
+      out.lineColor = pcs ? pcs.color : "";
+      out.lineFontSize = pcs ? pcs.fontSize : "";
+      out.lineAlign = pcs ? pcs.textAlign : "";
+      out.activeTabColor = activeTab ? w.getComputedStyle(activeTab).color : "";
+      out.sameBlueAsTab = out.linkColor === out.activeTabColor;
+      out.sameGrayAsVersion =
+        out.lineColor === (w.getComputedStyle(d.getElementById("app-version")).color || "");
+
+      el.click();
+      out.calls = (w.__calls || []).filter(function (c) {
+        return c.indexOf("openUrl(") === 0;
+      });
+      sendDiag();
+      return;
+    }
     // ==== 验证（#ictest）：底部四个 SVG 图标
     if (window.location.hash === "#ictest") {
       var bar = d.getElementById("tabbar");

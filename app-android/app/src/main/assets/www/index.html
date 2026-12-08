@@ -247,6 +247,17 @@
 
         <!-- 版本号：朋友们装的是哪个版本，对着这行念数字最快 -->
         <div class="dim small verline" id="app-version"></div>
+
+        <!--
+          获取最新版：这一行是**可以点的**，点了交给系统浏览器打开。
+          故意不用 <a href>：WebView 里点普通链接会让 WebView 自己跳转走、把界面弄没。
+          网址部分用蓝色 + 下划线（蓝色和底部导航选中态是同一个 --accent）。
+        -->
+        <div class="dim small verline" id="app-repo">
+          获取最新版：<span class="link" id="app-repo-url" role="link" tabindex="0"
+            >https://github.com/DrEam-ax/Ketangpai-Together</span
+          >
+        </div>
       </section>
     </main>
 

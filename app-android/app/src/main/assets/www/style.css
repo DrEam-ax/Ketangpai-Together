@@ -485,11 +485,24 @@ summary {
   -webkit-text-security: disc;
 }
 
-/* 设置页最底部的版本号：和其它提示小字同样的灰/字号，只是居中当页脚 */
+/* 设置页最底部的版本号 / 获取最新版：和其它提示小字同样的灰/字号，只是居中当页脚 */
 .verline {
   text-align: center;
   padding: 6px 0 10px;
   opacity: 0.85;
+}
+/* 最后一行的链接：蓝色 + 下划线。
+   用 --accent（就是底部导航选中态那个蓝），所以和整个界面的强调色一致。
+   注意 .verline 的 opacity 会连带影响子元素，这里单独顶回 1 —— 蓝色才够正。 */
+.verline .link {
+  color: var(--accent);
+  opacity: 1;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.verline .link:active {
+  opacity: 0.6;
 }
 
 /* ---------------- 工具类 ---------------- */
