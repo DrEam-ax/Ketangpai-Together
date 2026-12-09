@@ -761,3 +761,29 @@ button.danger {
 button.danger:active {
   filter: brightness(0.9);
 }
+
+/* ---------------- 弹窗打开时锁住背景滚动 ---------------- */
+
+/* 不加这个的话：弹窗打开后上下滑，背景会跟着滚（用户报过）。
+   三保险：
+     html/body overflow:hidden  —— 常规手段
+     body position:fixed        —— 老 WebView 里 overflow 压不住，靠它钉住
+     touch-action:none          —— 连手势都不给
+   锁的时候 body 会加 top=-当前滚动位置，解锁时再滚回去（否则会跳到顶部）。 */
+html.modal-open,
+body.modal-open {
+  overflow: hidden !important;
+  touch-action: none;
+}
+body.modal-open {
+  position: fixed;
+  left: 0;
+  right: 0;
+  width: 100%;
+}
+/* 弹窗里的列表自己还能滚 */
+.modal-list {
+  overflow-y: auto;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+}

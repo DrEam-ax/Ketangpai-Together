@@ -277,6 +277,36 @@ function renderAutoSignHint(r) {
  */
 let pickerFor = null;
 
+/**
+ * 弹窗打开时锁住背景滚动。
+ *
+ * 为什么不能只靠 CSS overflow: 弹窗是全屏 fixed 层，手势落在它身上会
+ * "chained" 到底下的文档继续滚（Android WebView 尤其明显），于是背景跟着走。
+ * 所以：html/body 加 overflow:hidden + body 钉成 position:fixed，
+ * 同时把当前滚动位置记下来（锁 fixed 会让页面跳到顶部，解锁时必须滚回去）。
+ * 用引用计数，免得两个弹窗叠着时提前解锁。
+ */
+let scrollLockCount = 0;
+let scrollLockY = 0;
+
+function pushScrollLock() {
+  if (scrollLockCount++ > 0) return;
+  scrollLockY = window.scrollY || window.pageYOffset || 0;
+  document.body.style.top = `-${scrollLockY}px`;
+  document.documentElement.classList.add("modal-open");
+  document.body.classList.add("modal-open");
+}
+
+function popScrollLock() {
+  if (scrollLockCount === 0) return;
+  scrollLockCount -= 1;
+  if (scrollLockCount > 0) return;
+  document.documentElement.classList.remove("modal-open");
+  document.body.classList.remove("modal-open");
+  document.body.style.top = "";
+  window.scrollTo(0, scrollLockY);
+}
+
 /** 把每个字段的显示文字同步成对应 select 当前选中的那项。 */
 function syncPickFields() {
   for (const field of document.querySelectorAll(".pick-field")) {
@@ -292,6 +322,7 @@ function closePicker() {
   const mask = $("#modal-mask");
   if (!mask || mask.hidden) return;
   mask.classList.remove("on");
+  popScrollLock();
   // 等收回的过渡放完再真正隐藏，否则会"啪"一下消失
   setTimeout(() => {
     mask.hidden = true;
@@ -328,7 +359,9 @@ function openPicker(sel) {
     list.appendChild(row);
   });
 
+  const wasHidden = mask.hidden;
   mask.hidden = false;
+  if (wasHidden) pushScrollLock(); // 弹窗期间背景不许滚
   // 下一帧再加 .on：同一帧改两个状态，浏览器会直接跳到终点，动画就不跑了
   requestAnimationFrame(() => mask.classList.add("on"));
 }
@@ -394,7 +427,9 @@ function askConfirm(message, opts = {}) {
 
   return new Promise((resolve) => {
     confirmResolve = resolve;
+    const wasHidden = mask.hidden;
     mask.hidden = false;
+    if (wasHidden) pushScrollLock();
     requestAnimationFrame(() => mask.classList.add("on"));
   });
 }
@@ -403,6 +438,7 @@ function closeConfirm(value) {
   const mask = $("#confirm-mask");
   if (!mask || mask.hidden) return;
   mask.classList.remove("on");
+  popScrollLock();
   setTimeout(() => {
     mask.hidden = true;
   }, 220);

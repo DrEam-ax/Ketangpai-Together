@@ -759,6 +759,48 @@ const FRAME = `<!doctype html>
       return;
     }
 
+    // ==== 验证（#scrolllocktest）：弹窗开着时背景不许滚，关掉要回到原来的位置
+    if (window.location.hash === "#scrolllocktest") {
+      var de = d.documentElement;
+      var bd = d.body;
+      var ov = function (el) {
+        var cs = w.getComputedStyle(el);
+        return cs.overflowY + "/" + cs.overflowX;
+      };
+
+      out.beforeClass = de.classList.contains("modal-open");
+      // 先切到设置栏再滚（switchTab 里会 scrollTo(0,0)，顺序反了量不到真实值）
+      d.querySelector('#tabbar .tab[data-tab="settings"]').click();
+      w.scrollTo(0, 120);
+      out.scrolledTo = Math.round(w.scrollY);
+
+      d.querySelector('.pick-field[data-for="poll"]').click();
+      out.open_htmlClass = de.classList.contains("modal-open");
+      out.open_bodyClass = bd.classList.contains("modal-open");
+      out.open_htmlOverflow = ov(de);
+      out.open_bodyOverflow = ov(bd);
+      out.open_bodyPosition = w.getComputedStyle(bd).position;
+      out.open_bodyTop = bd.style.top || "";
+      var listEl = d.querySelector("#modal-list");
+      out.listOverflow = listEl ? w.getComputedStyle(listEl).overflowY : "";
+
+      d.getElementById("modal-cancel").click();
+      out.closed_htmlClass = de.classList.contains("modal-open");
+      out.closed_bodyPosition = w.getComputedStyle(bd).position;
+      out.closed_bodyTop = bd.style.top || "";
+      out.scrollAfterClose = Math.round(w.scrollY);
+
+      // 确认框也锁
+      d.querySelector('#tabbar .tab[data-tab="scan"]').click();
+      d.querySelector("#accounts button[data-x]").click();
+      out.confirm_htmlClass = de.classList.contains("modal-open");
+      out.confirm_bodyPosition = w.getComputedStyle(bd).position;
+      d.getElementById("confirm-cancel").click();
+      out.confirmClosed_htmlClass = de.classList.contains("modal-open");
+
+      sendDiag();
+      return;
+    }
     // ==== 验证（#confirmtest）：删除确认走自绘毛玻璃弹窗，不再弹原生 AlertDialog
     if (window.location.hash === "#confirmtest") {
       d.querySelector('#tabbar .tab[data-tab="scan"]').click();

@@ -14,8 +14,8 @@ android {
     // versionName：给人和文件名看的。规则见 app-android/README.md「版本号规则」——
     //   第三位永远只占一位数字，满 10 就进第二位并从 1 重来
     //   （0.7.9 → 0.8.1，不是 0.7.10）。
-    versionCode 52
-    versionName "0.9.4"
+    versionCode 53
+    versionName "0.9.5"
 
     // 只留真机在用的 CPU 架构。
     // ML Kit 的 libbarhopper_v3.so 每个架构 3~6MB，x86/x86_64 是模拟器专用的，
