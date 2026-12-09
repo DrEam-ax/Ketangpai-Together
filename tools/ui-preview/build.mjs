@@ -759,6 +759,74 @@ const FRAME = `<!doctype html>
       return;
     }
 
+    // ==== 验证（#undotest）：删除成员 -> 原地撤销条 -> 5 秒后才真删
+    if (window.location.hash === "#undotest") {
+      d.querySelector('#tabbar .tab[data-tab="scan"]').click();
+      var rows = function () {
+        return d.querySelectorAll("#accounts .acc");
+      };
+      var xs = function () {
+        return d.querySelectorAll("#accounts button.x");
+      };
+      var rmCalls = function () {
+        return (w.__calls || []).filter(function (c) {
+          return c.indexOf("removeAccount(") === 0;
+        });
+      };
+      out.rowsBefore = rows().length;
+
+      // ① 点第 2 行的 ×
+      var x2 = xs()[1];
+      var row2 = x2.closest(".acc");
+      out.name2 = row2.querySelector(".nm").textContent;
+      x2.click();
+      var bar = d.querySelector("#accounts .undo-bar");
+      out.barExists = !!bar;
+      out.barOpen = bar ? bar.classList.contains("open") : null;
+      out.barText = bar ? bar.querySelector(".undo-txt").textContent : "";
+      out.rowUndoing = row2.classList.contains("undoing");
+      out.focusOnUndo = !!(d.activeElement && d.activeElement.className === "undo-btn");
+      out.liveAfterClick = (d.getElementById("live") || {}).textContent || "";
+      out.rowsDuringWindow = rows().length; // 还没真删，仍是 5
+      out.callsDuringWindow = rmCalls().length; // 应为 0
+
+      // ② 点「撤销」
+      d.querySelector("#accounts .undo-btn").click();
+      out.liveAfterUndo = (d.getElementById("live") || {}).textContent || "";
+      setTimeout(function () {
+        out.rowsAfterUndo = rows().length;
+        out.stillUndoing = !!d.querySelector("#accounts .acc.undoing");
+        out.focusBackOnX = !!(d.activeElement && d.activeElement.className === "x");
+        out.callsAfterUndo = rmCalls().length; // 仍应为 0
+
+        // ③ 再删一次，让它超时
+        xs()[1].click();
+        setTimeout(function () {
+          out.rowsAfterTimeout = rows().length; // 4
+          out.barsLeft = d.querySelectorAll("#accounts .undo-bar").length; // 0
+          out.liveAfterTimeout = (d.getElementById("live") || {}).textContent || "";
+          out.callsAfterTimeout = rmCalls();
+          out.focusAfterTimeout = d.activeElement ? d.activeElement.className : "";
+          out.countText = (d.getElementById("count") || {}).textContent || "";
+          sendDiag();
+        }, 6800);
+      }, 600);
+      return;
+    }
+
+    // 只为了截图：点完 × 立刻停住，别让 5 秒计时走完。
+    // 无头浏览器里 CSS 过渡不好抓，直接把撤销条定格成"已展开"的样子。
+    if (window.location.hash === "#undoshow") {
+      d.querySelector('#tabbar .tab[data-tab="scan"]').click();
+      d.querySelectorAll("#accounts button.x")[1].click();
+      var barShow = d.querySelector("#accounts .undo-bar");
+      if (barShow) {
+        barShow.style.transition = "none";
+        barShow.classList.add("open");
+      }
+      sendDiag();
+      return;
+    }
     // ==== 验证（#scrolllocktest）：弹窗开着时背景不许滚，关掉要回到原来的位置
     if (window.location.hash === "#scrolllocktest") {
       var de = d.documentElement;

@@ -234,6 +234,9 @@ main {
 }
 
 .acc {
+  /* 撤销条（.undo-bar）要绝对定位在这一行里，所以行必须是定位上下文 ——
+     少了这条，撤销条会按整页定位，直接盖满屏幕（翻过车）。 */
+  position: relative;
   display: grid;
   /* 固定 IP 列宽（而不是 auto）：这样每一行的姓名、IP、删除按钮都在同一条竖线上。
      用 auto 的话每行各算各的列宽，IP 起始位置会参差不齐。 */
@@ -786,4 +789,73 @@ body.modal-open {
   overflow-y: auto;
   touch-action: pan-y;
   -webkit-overflow-scrolling: touch;
+}
+
+/* ---------------- 删除成员的撤销条 ---------------- */
+
+/* 原地变成一条"已删除"条：从右侧（叉号那一格）向左展开 */
+.undo-bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  width: 36px; /* 起始宽度≈叉号那一格 */
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px 0 12px;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #2a1e22;
+  border: 1px solid rgba(255, 93, 93, 0.38);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    width 0.3s cubic-bezier(0.34, 1.4, 0.64, 1),
+    opacity 0.14s ease;
+}
+.undo-bar.open {
+  width: 100%;
+  opacity: 1;
+  pointer-events: auto;
+}
+.undo-bar .undo-txt {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #ffb4b4;
+  font-size: 13px;
+}
+.undo-bar .undo-btn {
+  flex: none;
+  padding: 7px 12px;
+  border-radius: 8px;
+  background: transparent;
+  border: 1px solid rgba(255, 93, 93, 0.55);
+  color: #ff8f8f;
+  font-size: 13px;
+  font-weight: 600;
+}
+.undo-bar .undo-btn:active {
+  background: rgba(255, 93, 93, 0.16);
+}
+.undo-bar .undo-btn:focus-visible {
+  outline: 2px solid #ff8f8f;
+  outline-offset: 2px;
+}
+
+/* 只给读屏用的隐藏层（role=status 播报区） */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
 }

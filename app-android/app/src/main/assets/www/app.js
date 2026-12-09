@@ -45,6 +45,121 @@ function esc(s) {
 
 // ---------------------------------------------------------------- 账号
 
+/**
+ * 给读屏播报一句话（#live 是 role="status"）。
+ * 先清空再写：连着两次相同文本也能重新念。
+ */
+function announce(text) {
+  const el = $("#live");
+  if (!el) return;
+  if (el.textContent === text) {
+    // 同一句话：先清空再写，读屏才会重念一遍
+    el.textContent = "";
+    requestAnimationFrame(() => {
+      el.textContent = text;
+    });
+  } else {
+    // 不同的话就直接写 —— 不要先清空，否则会有一下"空白"窗口
+    el.textContent = text;
+  }
+}
+
+/**
+ * 删除成员：**先不真删**，把这一行原地变成一条撤销条（从叉号那儿向左展开），
+ * 5 秒后才真的调删除接口。这 5 秒里点「撤销」就原样恢复。
+ *
+ * 为什么这么做：删错人的代价不小（备注名 + 密码都没了，得重新添加），
+ * 确认框只能"防手滑"，这种"删了还能反悔"才是真兜底。
+ *
+ * 焦点：删除后 -> 「撤销」；撤销后 -> 回到删除按钮；真删后 -> 下一行。
+ */
+const UNDO_MS = 5000;
+
+function startUndoDelete(row) {
+  if (!row || row.classList.contains("undoing")) return;
+  const xBtn = row.querySelector("button.x");
+  const key = xBtn ? xBtn.dataset.x : "";
+  if (!key) return;
+
+  const acc = state.accounts.find((a) => a.key === key) || {};
+  const label = acc.name || key;
+  // 记下这一行是第几行：真删之后焦点要给"下一行"
+  const rows = [...$("#accounts").querySelectorAll(".acc")];
+  const index = rows.indexOf(row);
+
+  const bar = document.createElement("div");
+  bar.className = "undo-bar";
+  bar.innerHTML =
+    `<span class="undo-txt">「${esc(label)}」已删除</span>` +
+    `<button type="button" class="undo-btn">撤销</button>`;
+  row.classList.add("undoing");
+  row.appendChild(bar);
+  // 行是 <label>：在撤销条上点任何地方都别连带勾选复选框
+  bar.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+  });
+
+  const undoBtn = bar.querySelector(".undo-btn");
+  requestAnimationFrame(() => bar.classList.add("open"));
+  announce(`${label} 已删除，${UNDO_MS / 1000} 秒内可以撤销`);
+  undoBtn.focus();
+
+  let settled = false;
+  const timer = setTimeout(finish, UNDO_MS);
+
+  function restore() {
+    if (settled) return;
+    settled = true;
+    clearTimeout(timer);
+    bar.classList.remove("open");
+    bar.style.pointerEvents = "none";
+    announce(`${label} 已恢复`);
+    setTimeout(() => {
+      bar.remove();
+      row.classList.remove("undoing");
+      const xb = row.querySelector("button.x");
+      if (xb) xb.focus();
+    }, 240);
+  }
+
+  function finish() {
+    if (settled) return;
+    settled = true;
+    // 高度收到 0，下面的行平滑补上（transition 要在改高度之前就生效）
+    row.style.transition =
+      "height .28s cubic-bezier(.4,0,.2,1), opacity .22s ease, margin .28s, padding .28s";
+    row.style.height = `${row.offsetHeight}px`;
+    row.style.overflow = "hidden";
+    requestAnimationFrame(() => {
+      row.style.height = "0px";
+      row.style.opacity = "0";
+      row.style.marginTop = "0px";
+      row.style.marginBottom = "0px";
+      row.style.paddingTop = "0px";
+      row.style.paddingBottom = "0px";
+    });
+
+    setTimeout(() => {
+      native.removeAccount(key);
+      state.keys.delete(key);
+      loadAccounts();
+      announce(`${label} 已删除`);
+      // 焦点交给下一行；删的是最后一行就交给上面那行
+      const after = [...$("#accounts").querySelectorAll(".acc")];
+      const target = after[Math.min(index, after.length - 1)];
+      const tb = target ? target.querySelector("button.x") : null;
+      if (tb) tb.focus();
+    }, 300);
+  }
+
+  undoBtn.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    restore();
+  });
+}
+
 function loadAccounts() {
   if (!native) return;
   let list = [];
@@ -96,15 +211,10 @@ function loadAccounts() {
     }),
   );
   box.querySelectorAll("button[data-x]").forEach((b) =>
-    b.addEventListener("click", async (e) => {
+    b.addEventListener("click", (e) => {
       e.preventDefault();
       e.stopPropagation();
-      const k = b.dataset.x;
-      if (!(await askConfirm(`删除账号「${k}」？`, { okText: "删除" }))) return;
-      native.removeAccount(k);
-      state.keys.delete(k);
-      loadAccounts();
-      log(`已删除账号 ${k}`, "wa");
+      startUndoDelete(b.closest(".acc"));
     }),
   );
   syncAllBox();
