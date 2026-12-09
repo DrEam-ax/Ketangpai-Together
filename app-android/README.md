@@ -2,19 +2,23 @@
 
 **独立客户端，不依赖电脑、不需要服务器。** 装在教室里那个人的手机上即可。
 
-> 当前版本 **0.9.2**：底部三栏（扫码签到 / GPS 签到 / 设置）、实时扫码、
-> 签到提醒（通知）、定位签到（位置库 + 定位方式）。
+> 当前版本 **0.9.2**：底部四栏（扫码签到 / GPS 签到 / 数字码 / 设置）、实时扫码、
+> 签到提醒（通知）、定位签到（位置库 + 定位方式）、数字码签到、自动签到。
 > **使用说明请看仓库根目录的 [README.md](../README.md)** —— 本文只讲实现细节和踩过的坑。
 
 ## 一、装到手机上
 
-把 [`dist/ktp-signin-0.9.2.apk`](../dist/ktp-signin-0.9.2.apk) 传到手机（微信/QQ 发给自己、数据线、或 U 盘都行），点开安装。
+去 [Releases 页面](https://github.com/DrEam-ax/Ketangpai-Together/releases/latest) 下最新的
+`ktp-signin-*.apk`，传到手机（微信/QQ 发给自己、数据线、或 U 盘都行），点开安装。
+
+> 仓库里**不再存 APK**（一个包 16 MB，clone 一次太浪费）。发版流程见
+> [附录：怎么发一个版本](#附录怎么发一个版本)。
 
 - 需要允许「安装未知来源应用」（因为是自签名调试包，没上架应用商店）
 - 如果装过旧版本，**先卸载旧的再装**（清掉更省事），尤其是 0.2.x → 0.9.2 这种跨版本
 - 装完桌面图标叫「课堂派签到」
 
-要求：Android 7.0 (API 24) 及以上。包体 **16.3 MB**（大头是自己编译的 zxing-cpp
+要求：Android 7.0 (API 24) 及以上。包体 **16.2 MB**（大头是自己编译的 zxing-cpp
 原生库和 ML Kit，见第十五节）。
 
 首次使用会申请三个权限：**摄像头**（扫码）、**通知**（签到提醒）、
@@ -683,3 +687,34 @@ activeLocation = "二教305"     ← 签到时报的是这个的原样数值
 
 最多 30 个，名字最长 20 字；删除正在生效的那个会自动清空 active。
 签到时报的是**用户填的原样数值**，不做任何转换 —— 转换只发生在「读当前位置」那一步。
+
+---
+
+## 附录：怎么发一个版本
+
+APK **不进仓库**（16 MB 一个，clone 一次太浪费），一律挂到 GitHub Releases。
+仓库里只有源码 + 生成脚本，README 顶部那个 Download 徽章指向 `/releases/latest`。
+
+```bash
+# 1. 改版本号（规则：第三位永远只是一位数字，0.9.9 之后是 1.0.1 而不是 0.9.10）
+#    app-android/app/build.gradle: versionCode +1, versionName 改掉
+
+# 2. 打包
+cd app-android && ./gradlew assembleDebug
+cp app/build/outputs/apk/debug/app-debug.apk ../dist/ktp-signin-<版本>.apk
+
+# 3. 发 Release（自己建 tag、传资产；同版本重发会先删掉同名旧资产）
+node tools/release.mjs <版本> "这一版改了什么"
+
+# 4. 源码照常推
+git add -A && git commit && git push
+```
+
+`tools/release.mjs` 从 **git 的凭据管理器**里取 token（`git credential fill`），
+不读任何硬编码密钥，也不打印出来。
+
+发完在 README 顶部能看到的两个徽章都来自 shields.io，指向同一个 Releases 页面：
+
+```markdown
+[![Download](https://img.shields.io/github/v/release/DrEam-ax/Ketangpai-Together?label=Download&style=for-the-badge)](https://github.com/DrEam-ax/Ketangpai-Together/releases/latest)
+```

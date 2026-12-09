@@ -1,10 +1,16 @@
 # 课堂派签到助手
 
+[![Download](https://img.shields.io/github/v/release/DrEam-ax/Ketangpai-Together?label=Download&style=for-the-badge&logo=android&logoColor=white)](https://github.com/DrEam-ax/Ketangpai-Together/releases/latest)
+[![Release](https://img.shields.io/github/v/release/DrEam-ax/Ketangpai-Together?style=for-the-badge&label=%E6%9C%80%E6%96%B0%E7%89%88&color=4c8dff)](https://github.com/DrEam-ax/Ketangpai-Together/releases/latest)
+
 一个能替**多个**课堂派账号远程签到的工具。手机 App 为主，另附电脑端脚本和控制台。
+
+**👉 [点这里下载最新版 APK](https://github.com/DrEam-ax/Ketangpai-Together/releases/latest)**
+（Android 7.0+，装完在设置页底部还能看到当前版本号）
 
 | | |
 |---|---|
-| **最新版** | [`dist/ktp-signin-0.9.2.apk`](dist/ktp-signin-0.9.2.apk)（16.3 MB，Android 7.0+） |
+| **最新版** | [Releases 页面](https://github.com/DrEam-ax/Ketangpai-Together/releases/latest)（APK 都挂在那儿，仓库里不再存安装包） |
 | **技术细节** | [app-android/README.md](app-android/README.md)（每个坑都有记录） |
 | **电脑端** | `npm run web` 起本地控制台，或 `node src/cli.ts` 命令行 |
 

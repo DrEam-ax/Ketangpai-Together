@@ -67,3 +67,6 @@ tools/icon/C2_*.png
 tools/icon/preview_*.png
 tools/icon/zoom_*.png
 tools/icon/size_*.png
+
+# APK 走 GitHub Releases，不进仓库（发版用 tools/release.mjs）
+dist/*.apk
