@@ -32,12 +32,14 @@ function stubEl() {
 }
 
 // document 也要有 querySelectorAll —— 底部三栏切换会用到（这里返回空数组就够了）
+// addEventListener 也要有：自绘选择器在顶层挂了 keydown / change 监听
 const documentStub = {
   querySelector: () => stubEl(),
   querySelectorAll: () => [],
   createElement: () => stubEl(),
+  addEventListener() {},
 };
-const windowStub = { scrollTo() {} };
+const windowStub = { scrollTo() {}, requestAnimationFrame: (fn) => fn && fn() };
 
 globalThis.document = documentStub;
 globalThis.window = windowStub;

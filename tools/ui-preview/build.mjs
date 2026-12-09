@@ -57,6 +57,7 @@ const MOCK = `
   var PEND_SIGNED_DIGIT = false; // 同上，数字码那条
   var WAKE = true;         // 唤醒锁是否拿到
   var BATT_OK = false;     // 是否已在电池优化白名单
+  var POLL_MS = 10000;     // 检查频率（setPollSeconds 会改它）
   var NOTIF_OK = true;     // 通知权限
   var FAIL_KEYS = [];      // 模拟"这些人不在该课程、签不上"
   window.Android = {
@@ -95,7 +96,7 @@ const MOCK = `
       status: "发现正在签到：高等数学；大学英语",
       lastCheckAt: Date.now(),
       notifGranted: NOTIF_OK,
-      pollMs: 10000,
+      pollMs: POLL_MS,
       oneShotSeq: ONESHOT,
       oneShotRunning: false,
       roomLat: "39.904200",
@@ -108,7 +109,7 @@ const MOCK = `
       ],
     }),
     setPrimary: (k) => { PRIMARY = k; return '{"ok":true}'; },
-    setPollSeconds: () => '{"ok":true}',
+    setPollSeconds: (s) => { POLL_MS = Number(s) * 1000; return '{"ok":true}'; },
     requestIgnoreBattery: () => '{"ok":true}',
     requestNotificationPermission: () => '{"ok":true}',
     openUrl: (u) => JSON.stringify({ ok: true, url: u }),
@@ -754,6 +755,54 @@ const FRAME = `<!doctype html>
       return;
     }
 
+    // ==== 验证（#pickertest）：自绘的居中弹窗（替代原生 select 弹窗）
+    if (window.location.hash === "#pickertest") {
+      d.querySelector('#tabbar .tab[data-tab="settings"]').click();
+      var mb0 = d.getElementById("monbox");
+      if (mb0) mb0.open = true;
+
+      var fields = d.querySelectorAll(".pick-field");
+      out.fieldCount = fields.length;
+      out.fieldTexts = [].map.call(fields, function (f) {
+        var v = f.querySelector(".pf-val");
+        return v ? v.textContent : "";
+      });
+
+      var pollField = d.querySelector('.pick-field[data-for="poll"]');
+      var mask = d.getElementById("modal-mask");
+      var panel = d.getElementById("modal-panel");
+
+      pollField.click();
+      out.maskHidden = mask ? mask.hidden : null;
+      out.maskHasOn = mask ? mask.classList.contains("on") : null;
+      out.maskOpacity = mask ? w.getComputedStyle(mask).opacity : "";
+      out.panelTransform = panel ? w.getComputedStyle(panel).transform : "";
+      out.panelTransition = panel ? w.getComputedStyle(panel).transition : "";
+      out.title = (d.getElementById("modal-title") || {}).textContent || "";
+      out.rowCount = d.querySelectorAll("#modal-list .modal-row").length;
+      out.selRows = d.querySelectorAll("#modal-list .modal-row.sel").length;
+
+      // 选第 3 项（20 秒）
+      d.querySelectorAll("#modal-list .modal-row")[2].click();
+      out.pollAfter = d.getElementById("poll").value;
+      out.pollFieldAfter = pollField.querySelector(".pf-val").textContent;
+      out.maskOnAfterPick = mask.classList.contains("on");
+
+      // 再打开一次，然后点遮罩空白处关闭
+      pollField.click();
+      mask.click();
+      out.maskOnAfterBackdrop = mask.classList.contains("on");
+
+      // 主成员字段：选项来自 mock 的 5 个人
+      var primField = d.querySelector('.pick-field[data-for="primary"]');
+      out.primaryFieldText = primField.querySelector(".pf-val").textContent;
+      primField.click();
+      out.primaryRows = d.querySelectorAll("#modal-list .modal-row").length;
+      out.primaryTitle = (d.getElementById("modal-title") || {}).textContent || "";
+      // 这里**不**关：让截图能拍到弹窗最终样子
+      sendDiag();
+      return;
+    }
     // ==== 验证（#repolinktest）：设置页底部那行「获取最新版」
     //   要求：字体/颜色和版本号那行一致；网址部分蓝色（=导航选中态那个蓝）+ 下划线；
     //        点了要真的调 openUrl，而不是让 WebView 自己跳走。

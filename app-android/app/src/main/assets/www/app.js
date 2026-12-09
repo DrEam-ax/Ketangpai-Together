@@ -188,6 +188,8 @@ function loadMonitor() {
   if ([...poll.options].some((o) => o.value === String(Number(wantMs) / 1000))) {
     poll.value = String(Number(wantMs) / 1000);
   }
+  // select 的值是代码设进去的，字段文字要跟着刷（否则显示的还是旧的）
+  syncPickFields();
 
   const when = r.lastCheckAt
     ? new Date(r.lastCheckAt).toLocaleTimeString("zh-CN", { hour12: false })
@@ -265,6 +267,95 @@ function renderAutoSignHint(r) {
   el.textContent = `当前签到位置：${place}。发现 GPS 签到用它自动签，数字码签到自动读码直接签`;
   el.style.color = "";
 }
+
+// ---------------------------------------------------------------- 自绘选择器
+
+/**
+ * 原生 <select> 的弹出列表各家 ROM 长得都不一样、而且很丑。
+ * 做法：select 藏起来只当数据源，点同款「字段」时弹一个**居中弹窗** ——
+ * 遮罩淡入 + 面板缩放弹簧弹出（动画都在 style.css 里）。
+ */
+let pickerFor = null;
+
+/** 把每个字段的显示文字同步成对应 select 当前选中的那项。 */
+function syncPickFields() {
+  for (const field of document.querySelectorAll(".pick-field")) {
+    const sel = $("#" + field.dataset.for);
+    if (!sel) continue;
+    const opt = sel.options[sel.selectedIndex];
+    const val = field.querySelector(".pf-val");
+    if (val) val.textContent = opt ? opt.textContent.trim() : "";
+  }
+}
+
+function closePicker() {
+  const mask = $("#modal-mask");
+  if (!mask || mask.hidden) return;
+  mask.classList.remove("on");
+  // 等收回的过渡放完再真正隐藏，否则会"啪"一下消失
+  setTimeout(() => {
+    mask.hidden = true;
+    pickerFor = null;
+  }, 220);
+}
+
+function openPicker(sel) {
+  const mask = $("#modal-mask");
+  const list = $("#modal-list");
+  if (!sel || !mask || !list) return;
+  pickerFor = sel;
+
+  const title = $("#modal-title");
+  if (title) title.textContent = sel.dataset.title || "请选择";
+
+  list.innerHTML = "";
+  [...sel.options].forEach((opt, i) => {
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = "modal-row" + (i === sel.selectedIndex ? " sel" : "");
+    row.innerHTML =
+      `<span class="mark"></span>` + `<span class="txt">${esc(opt.textContent.trim())}</span>`;
+    row.addEventListener("click", () => {
+      if (sel.value !== opt.value) {
+        sel.value = opt.value;
+        // 和原生 select 一样派发 change —— 原来的 handler 一个都不用改
+        sel.dispatchEvent(new Event("change"));
+      } else {
+        syncPickFields();
+      }
+      closePicker();
+    });
+    list.appendChild(row);
+  });
+
+  mask.hidden = false;
+  // 下一帧再加 .on：同一帧改两个状态，浏览器会直接跳到终点，动画就不跑了
+  requestAnimationFrame(() => mask.classList.add("on"));
+}
+
+document.querySelectorAll(".pick-field").forEach((field) => {
+  field.addEventListener("click", () => openPicker($("#" + field.dataset.for)));
+});
+
+// 点遮罩空白处关闭（点面板上不算）
+const modalMask = $("#modal-mask");
+if (modalMask) {
+  modalMask.addEventListener("click", (e) => {
+    if (e.target === modalMask) closePicker();
+  });
+}
+const modalCancel = $("#modal-cancel");
+if (modalCancel) modalCancel.addEventListener("click", closePicker);
+
+document.addEventListener("keydown", (e) => {
+  const mask = $("#modal-mask");
+  if (e.key === "Escape" && mask && !mask.hidden) closePicker();
+});
+
+// 任何 pick-src 的 change 都要把字段文字刷一下
+document.addEventListener("change", (e) => {
+  if (e.target && e.target.classList && e.target.classList.contains("pick-src")) syncPickFields();
+});
 
 function renderPending(list, statusText) {
   const gps = list.filter((x) => x.type === "2");
@@ -952,6 +1043,7 @@ function loadSettings() {
   }
   const cb = $("#coord-badge");
   if (cb) cb.textContent = state.coordMode === "wgs" ? "GPS" : "高德";
+  syncPickFields();
 }
 
 $("#coordmode").addEventListener("change", (e) => {

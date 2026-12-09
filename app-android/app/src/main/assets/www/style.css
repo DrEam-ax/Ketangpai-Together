@@ -549,3 +549,167 @@ summary {
 .small {
   font-size: 12.5px;
 }
+
+/* ---------------- 自绘选择器（替代原生 select 弹窗） ---------------- */
+
+/* 原生 select 只作为数据源，不显示 */
+.pick-src {
+  display: none;
+}
+
+/* 字段外观：和 input/select 同一套底色/边框，右边一个 v */
+.pick-field {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font: inherit;
+  text-align: left;
+  color: var(--fg);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 11px 12px;
+  cursor: pointer;
+}
+.pick-field:active {
+  background: #171b24;
+}
+.pick-field .pf-val {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pick-field .pf-chev {
+  color: var(--dim);
+  font-size: 13px;
+  line-height: 1;
+  transition: transform 0.2s ease;
+}
+
+/* 遮罩：淡入 */
+.modal-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(4, 6, 10, 0.55);
+  opacity: 0;
+  transition: opacity 0.18s ease;
+  /* 遮罩本身不滚动，里面的列表滚 */
+  overscroll-behavior: contain;
+}
+.modal-mask.on {
+  opacity: 1;
+}
+
+/* 面板：弹簧弹出（cubic-bezier 的第二段 > 1，会先冲过头再回来） */
+.modal-panel {
+  width: min(340px, 100%);
+  max-height: 74vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 16px 14px 12px;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55);
+  transform: scale(0.86);
+  opacity: 0;
+  transition:
+    transform 0.36s cubic-bezier(0.34, 1.56, 0.64, 1),
+    opacity 0.16s ease;
+}
+.modal-mask.on .modal-panel {
+  transform: scale(1);
+  opacity: 1;
+}
+.modal-title {
+  font-size: 15px;
+  font-weight: 700;
+  padding: 2px 6px 12px;
+  color: var(--fg);
+}
+.modal-list {
+  overflow-y: auto;
+  margin: 0 -4px;
+  padding: 0 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.modal-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 13px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.modal-row:active {
+  background: #232936;
+}
+.modal-row .mark {
+  position: relative;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid var(--faint);
+  box-sizing: border-box;
+}
+.modal-row.sel .mark {
+  border-color: var(--accent);
+}
+.modal-row.sel .mark::after {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.modal-row .txt {
+  flex: 1;
+  line-height: 1.35;
+  word-break: break-word;
+}
+.modal-row.sel .txt {
+  color: var(--accent);
+  font-weight: 600;
+}
+.modal-cancel {
+  margin-top: 10px;
+  padding: 12px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--dim);
+  font: inherit;
+  cursor: pointer;
+}
+.modal-cancel:active {
+  color: var(--fg);
+}
+
+/* 系统开了"减少动态效果"就别弹了，直接出现 */
+@media (prefers-reduced-motion: reduce) {
+  .modal-mask,
+  .modal-panel {
+    transition: none !important;
+  }
+  .modal-panel {
+    transform: none;
+  }
+}

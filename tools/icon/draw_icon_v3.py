@@ -97,9 +97,9 @@ def draw_qr(d, x0, y0, cell, color):
     finder(x0, y0)
     finder(x0 + cell * 5, y0)
     finder(x0, y0 + cell * 5)
-    # 散点方块
-    dots = [(3, 0), (4, 1), (5, 2), (3, 2), (1, 3), (3, 3), (5, 3), (6, 4),
-            (2, 4), (4, 5), (6, 6), (3, 6), (1, 5), (2, 6)]
+    # 散点方块（避开三个定位角与中心徽章区）
+    dots = [(3, 0), (4, 0), (5, 1), (3, 1), (1, 3), (6, 3),
+            (2, 4), (6, 4), (3, 5), (4, 5), (1, 6), (5, 6)]
     for (i, j) in dots:
         d.rectangle([x0 + i * cell + 2, y0 + j * cell + 2,
                      x0 + (i + 1) * cell - 2, y0 + (j + 1) * cell - 2], fill=color)
@@ -134,12 +134,12 @@ def draw_phone(base):
     qx, qy = CX - qr // 2, (sy0 + sy1) // 2 - qr // 2
     draw_qr(d, qx, qy, qr_cell, INK)
     # 中央对勾徽章（白环 + 绿底 + 白勾）
-    br = 62
+    br = 56
     d.ellipse([CX - br, (sy0 + sy1) // 2 - br, CX + br, (sy0 + sy1) // 2 + br],
-              fill=GREEN, outline=WHITE, width=10)
+              fill=GREEN, outline=WHITE, width=8)
     cyy = (sy0 + sy1) // 2
-    d.line([(CX - 26, cyy + 2), (CX - 7, cyy + 22), (CX + 30, cyy - 18)],
-           fill=WHITE, width=18, joint="curve")
+    d.line([(CX - 24, cyy + 2), (CX - 6, cyy + 20), (CX + 27, cyy - 16)],
+           fill=WHITE, width=16, joint="curve")
 
 
 # ---------- 连接弧 ----------

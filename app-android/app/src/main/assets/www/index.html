@@ -111,19 +111,27 @@
             <summary>签到提醒<span class="mon-badge" id="mon-badge"></span></summary>
             <div class="stack">
               <div class="dim small">选一个人当「主成员」，他/她的课一旦有人在签到，手机就弹通知。</div>
-              <select id="primary"></select>
+              <!-- 原生 select 真的很难看（各 ROM 的样式都不一样），
+                   所以把 select 藏起来，显示一个同款「字段」，点了弹自绘的居中弹窗。 -->
+              <select id="primary" class="pick-src" data-title="选择主成员"></select>
+              <button type="button" class="pick-field" data-for="primary">
+                <span class="pf-val"></span><span class="pf-chev">⌄</span>
+              </button>
               <div class="row2">
                 <button id="mon-start">开始监控</button>
                 <button id="mon-stop" class="ghost">停止</button>
               </div>
               <div class="dim small">检查频率（每轮都要逐门课问一遍，越短越费流量）</div>
-              <select id="poll">
+              <select id="poll" class="pick-src" data-title="检查频率">
                 <option value="5">5 秒（最快）</option>
                 <option value="10">10 秒（推荐）</option>
                 <option value="20">20 秒</option>
                 <option value="30">30 秒（省流量）</option>
                 <option value="60">60 秒</option>
               </select>
+              <button type="button" class="pick-field" data-for="poll">
+                <span class="pf-val"></span><span class="pf-chev">⌄</span>
+              </button>
               <div class="tip pre" id="auto-sign-hint"></div>
               <button id="mon-whitelist" class="ghost" style="display: none">
                 申请加入电池优化白名单（防被杀）
@@ -154,10 +162,13 @@
               <div class="dim small">
                 点「读当前位置」时，按哪套坐标填进 GPS 签到栏的输入框。
               </div>
-              <select id="coordmode">
+              <select id="coordmode" class="pick-src" data-title="定位方式">
                 <option value="gcj">高德坐标（GCJ-02）</option>
                 <option value="wgs">本机 GPS 坐标（WGS-84）</option>
               </select>
+              <button type="button" class="pick-field" data-for="coordmode">
+                <span class="pf-val"></span><span class="pf-chev">⌄</span>
+              </button>
               <div class="tip pre" id="coord-hint"></div>
             </div>
           </details>
@@ -192,11 +203,14 @@
             <summary>IP 设置</summary>
             <div class="stack">
               <div class="dim small">签到时报给课堂派的 IP（教师端考勤表里有这一列）</div>
-              <select id="ipmode">
+              <select id="ipmode" class="pick-src" data-title="IP 模式">
                 <option value="perAccount">每个账号各自一个固定 IP（推荐）</option>
                 <option value="same">所有账号共用同一个 IP</option>
                 <option value="real">不伪造，用手机真实 IP</option>
               </select>
+              <button type="button" class="pick-field" data-for="ipmode">
+                <span class="pf-val"></span><span class="pf-chev">⌄</span>
+              </button>
               <div class="dim small" id="iphint"></div>
               <button id="reroll" class="ghost">重新随机所有 IP</button>
             </div>
@@ -260,6 +274,20 @@
         </div>
       </section>
     </main>
+
+    <!--
+      居中弹窗：替代原生 <select> 的弹出列表。
+      动画分两部分（都被 prefers-reduced-motion 尊重）：
+        · 遮罩：透明度 0 → 1 淡入
+        · 面板：scale(.86) → 1，用带过冲的 cubic-bezier 做出"弹簧弹出"的手感
+    -->
+    <div class="modal-mask" id="modal-mask" hidden>
+      <div class="modal-panel" id="modal-panel" role="dialog" aria-modal="true">
+        <div class="modal-title" id="modal-title"></div>
+        <div class="modal-list" id="modal-list"></div>
+        <button type="button" class="modal-cancel" id="modal-cancel">取消</button>
+      </div>
+    </div>
 
     <!-- ===== 底部三栏切换 ===== -->
     <nav class="tabbar" id="tabbar">
