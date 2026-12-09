@@ -604,6 +604,15 @@ summary {
   /* 遮罩本身不滚动，里面的列表滚 */
   overscroll-behavior: contain;
 }
+/* ⚠️ 必须显式处理 [hidden]。
+   浏览器默认样式里的 [hidden]{display:none} 优先级**低于**这里的 .modal-mask{display:flex}，
+   不写这条的话 hidden 属性形同虚设 —— 一层 opacity:0 的全屏遮罩会永远盖在界面上，
+   看不见但把所有点击都吃掉（0.9.2 就翻过这个车：打开就点不了任何东西）。
+   加 id 让特异性再高一点，免得以后有人又加个 display 的类把它盖住。 */
+.modal-mask[hidden],
+#modal-mask[hidden] {
+  display: none !important;
+}
 .modal-mask.on {
   opacity: 1;
 }

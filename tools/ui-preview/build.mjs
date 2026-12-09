@@ -755,6 +755,33 @@ const FRAME = `<!doctype html>
       return;
     }
 
+    // ==== 验证（#hittest）：没弹窗的时候，界面上能不能点到东西
+    //   重点：modal-mask 平时必须 display:none，否则它是全屏透明层，会把所有点击吃掉
+    if (window.location.hash === "#hittest") {
+      var mask = d.getElementById("modal-mask");
+      var mcs = mask ? w.getComputedStyle(mask) : null;
+      out.maskHiddenAttr = mask ? mask.hidden : null;
+      out.maskDisplay = mcs ? mcs.display : "";
+      out.maskPointer = mcs ? mcs.pointerEvents : "";
+      out.maskOpacity = mcs ? mcs.opacity : "";
+
+      // 底部「GPS 签到」标签中心点，命中的元素应该是那个 tab 本身
+      var tg = d.querySelector('#tabbar .tab[data-tab="gps"]');
+      var r = tg.getBoundingClientRect();
+      var hit = d.elementFromPoint(Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2));
+      out.hitAtTab = hit ? (hit.tagName + "." + (hit.className || "") + "|" + (hit.dataset ? hit.dataset.tab || "" : "")) : "(null)";
+      out.hitTabIsTab = !!(hit && hit.closest && hit.closest(".tab"));
+
+      // 扫码按钮中心
+      var btn = d.getElementById("scan");
+      var br = btn.getBoundingClientRect();
+      var hit2 = d.elementFromPoint(Math.round(br.left + br.width / 2), Math.round(br.top + br.height / 2));
+      out.hitAtScan = hit2 ? (hit2.id || hit2.tagName + "." + (hit2.className || "")) : "(null)";
+      out.hitScanIsButton = !!(hit2 && (hit2 === btn || (hit2.closest && hit2.closest("#scan"))));
+
+      sendDiag();
+      return;
+    }
     // ==== 验证（#pickertest）：自绘的居中弹窗（替代原生 select 弹窗）
     if (window.location.hash === "#pickertest") {
       d.querySelector('#tabbar .tab[data-tab="settings"]').click();

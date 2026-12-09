@@ -22,14 +22,19 @@ const REPO = "Ketangpai-Together";
 const API = `https://api.github.com/repos/${OWNER}/${REPO}`;
 
 const version = (process.argv[2] || "").trim();
-if (!/^\d+\.\d+\.\d+$/.test(version)) {
-  console.error("用法: node tools/release.mjs <版本号，如 0.9.2> [更新说明]");
+// 撤版：node tools/release.mjs --delete 0.9.2  （坏版本撤下来，别让人下到）
+const delMode = version === "--delete";
+const target = delMode ? (process.argv[3] || "").trim() : version;
+if (!/^\d+\.\d+\.\d+$/.test(target)) {
+  console.error("用法:");
+  console.error("  node tools/release.mjs <版本号，如 0.9.3> [更新说明]");
+  console.error("  node tools/release.mjs --delete <版本号>   撤掉一个 Release");
   process.exit(1);
 }
 
 const root = path.resolve(import.meta.dirname, "..");
-const apk = path.join(root, "dist", `ktp-signin-${version}.apk`);
-if (!existsSync(apk)) {
+const apk = path.join(root, "dist", `ktp-signin-${target}.apk`);
+if (!delMode && !existsSync(apk)) {
   console.error(`找不到 ${apk} —— 先把 APK 打进 dist/`);
   process.exit(1);
 }
@@ -74,11 +79,18 @@ async function api(method, url, body) {
   return json;
 }
 
-const tag = `v${version}`;
+const tag = `v${target}`;
 const notes =
   process.argv[3] ||
-  `课堂派签到 App ${version}\n\n下载下面的 apk 安装即可（Android 7.0+）。`;
+  `课堂派签到 App ${target}\n\n下载下面的 apk 安装即可（Android 7.0+）。`;
 
+// 撤版模式：直接删 Release（tag 留着不影响，latest 会自动落到上一个）
+if (delMode) {
+  const rel = await api("GET", `${API}/releases/tags/v${target}`);
+  await api("DELETE", `${API}/releases/${rel.id}`);
+  console.log(`已撤销 Release v${target}（id=${rel.id}）`);
+  process.exit(0);
+}
 // 1) tag 和 release：已存在就复用
 let release = null;
 try {

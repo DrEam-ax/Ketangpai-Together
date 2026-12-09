@@ -1478,7 +1478,9 @@ function bindRepoLink() {
   let tab = "scan";
   try {
     const saved = localStorage.getItem("ktp.tab");
-    if (saved && TABS.indexOf(saved) >= 0) tab = saved;
+    // 恢复上次那一栏，但**不恢复「设置」** —— 一打开就落在设置页，
+    // 加上某个版本遮罩的 bug，看着就像"卡住了"（用户报过）。设置页随时点得进去。
+    if (saved && saved !== "settings" && TABS.indexOf(saved) >= 0) tab = saved;
   } catch {
     /* ignore */
   }
