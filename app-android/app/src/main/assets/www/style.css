@@ -623,8 +623,11 @@ summary {
   max-height: 74vh;
   display: flex;
   flex-direction: column;
-  background: var(--card);
-  border: 1px solid var(--line);
+  /* 毛玻璃：半透明底 + 背景模糊（老 WebView 不支持 backdrop-filter 时会退回成纯色，不影响使用） */
+  background: rgba(26, 29, 37, 0.72);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: blur(18px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 18px;
   padding: 16px 14px 12px;
   box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55);
@@ -721,4 +724,40 @@ summary {
   .modal-panel {
     transform: none;
   }
+}
+
+/* ---------------- 确认弹窗（毛玻璃 + 危险色主按钮） ---------------- */
+
+/* 背景整体也糊一下，玻璃感才出得来 */
+#confirm-mask {
+  background: rgba(4, 6, 10, 0.42);
+  -webkit-backdrop-filter: blur(7px);
+  backdrop-filter: blur(7px);
+}
+.confirm-panel {
+  width: min(320px, 100%);
+}
+.confirm-msg {
+  padding: 0 6px 18px;
+  color: var(--dim);
+  font-size: 14px;
+  line-height: 1.55;
+  word-break: break-word;
+}
+.confirm-actions {
+  display: flex;
+  gap: 10px;
+}
+.confirm-actions button {
+  flex: 1;
+  padding: 12px 10px;
+}
+/* 危险操作的主按钮 */
+button.danger {
+  background: var(--danger);
+  color: #fff;
+  font-weight: 600;
+}
+button.danger:active {
+  filter: brightness(0.9);
 }

@@ -96,11 +96,11 @@ function loadAccounts() {
     }),
   );
   box.querySelectorAll("button[data-x]").forEach((b) =>
-    b.addEventListener("click", (e) => {
+    b.addEventListener("click", async (e) => {
       e.preventDefault();
       e.stopPropagation();
       const k = b.dataset.x;
-      if (!confirm(`删除账号「${k}」？`)) return;
+      if (!(await askConfirm(`删除账号「${k}」？`, { okText: "删除" }))) return;
       native.removeAccount(k);
       state.keys.delete(k);
       loadAccounts();
@@ -348,14 +348,80 @@ const modalCancel = $("#modal-cancel");
 if (modalCancel) modalCancel.addEventListener("click", closePicker);
 
 document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  // 确认框优先（它可能盖在选择器上面）
+  const cm = $("#confirm-mask");
+  if (cm && !cm.hidden) {
+    closeConfirm(false);
+    return;
+  }
   const mask = $("#modal-mask");
-  if (e.key === "Escape" && mask && !mask.hidden) closePicker();
+  if (mask && !mask.hidden) closePicker();
 });
 
 // 任何 pick-src 的 change 都要把字段文字刷一下
 document.addEventListener("change", (e) => {
   if (e.target && e.target.classList && e.target.classList.contains("pick-src")) syncPickFields();
 });
+
+// ---------------------------------------------------------------- 确认框
+
+/**
+ * 自绘确认框，替代原生 confirm()。
+ *
+ * 为什么必须换：WebView 里的 confirm() 会走 MainActivity 的 onJsConfirm，
+ * 弹出来的是系统 AlertDialog —— 和其它界面完全不搭（用户吐槽过"弹窗仍是原生"）。
+ *
+ * 样子：毛玻璃面板（半透明 + backdrop-filter）+ 主按钮危险色 + 次按钮幽灵样式，
+ * 动画和选择器弹窗共用一套（遮罩淡入、面板弹簧）。
+ */
+let confirmResolve = null;
+
+function askConfirm(message, opts = {}) {
+  const mask = $("#confirm-mask");
+  // 没有这个 DOM 就退回原生（正常不会发生，兜底而已）
+  if (!mask) return Promise.resolve(window.confirm(message));
+
+  const title = $("#confirm-title");
+  const msg = $("#confirm-msg");
+  const okBtn = $("#confirm-ok");
+  if (title) title.textContent = opts.title || "确认";
+  if (msg) msg.textContent = message;
+  if (okBtn) {
+    okBtn.textContent = opts.okText || "确定";
+    okBtn.classList.toggle("danger", opts.danger !== false);
+  }
+
+  return new Promise((resolve) => {
+    confirmResolve = resolve;
+    mask.hidden = false;
+    requestAnimationFrame(() => mask.classList.add("on"));
+  });
+}
+
+function closeConfirm(value) {
+  const mask = $("#confirm-mask");
+  if (!mask || mask.hidden) return;
+  mask.classList.remove("on");
+  setTimeout(() => {
+    mask.hidden = true;
+  }, 220);
+  const r = confirmResolve;
+  confirmResolve = null;
+  if (r) r(value);
+}
+
+const confirmOkBtn = $("#confirm-ok");
+if (confirmOkBtn) confirmOkBtn.addEventListener("click", () => closeConfirm(true));
+const confirmCancelBtn = $("#confirm-cancel");
+if (confirmCancelBtn) confirmCancelBtn.addEventListener("click", () => closeConfirm(false));
+const confirmMaskEl = $("#confirm-mask");
+if (confirmMaskEl) {
+  // 点遮罩空白处 = 取消（和选择器一样）
+  confirmMaskEl.addEventListener("click", (e) => {
+    if (e.target === confirmMaskEl) closeConfirm(false);
+  });
+}
 
 function renderPending(list, statusText) {
   const gps = list.filter((x) => x.type === "2");
@@ -791,10 +857,10 @@ function loadLocations() {
   // 整行可点：<label> 会自动勾选里面的 radio 并触发 change，这里不用额外处理。
   // 但 × 在 label 里，要阻止它顺带触发选中。
   box.querySelectorAll("button[data-del]").forEach((b) =>
-    b.addEventListener("click", (e) => {
+    b.addEventListener("click", async (e) => {
       e.preventDefault();
       e.stopPropagation();
-      if (!confirm(`删除位置「${b.dataset.del}」？`)) return;
+      if (!(await askConfirm(`删除位置「${b.dataset.del}」？`, { okText: "删除" }))) return;
       native.removeLocation(b.dataset.del);
       log(`已删除位置「${b.dataset.del}」`, "wa");
       loadLocations();

@@ -65,7 +65,11 @@ const MOCK = `
     getSettings: () => JSON.stringify({ mode: "perAccount", sharedIp: "", accounts: ACCOUNTS, coordMode: COORD }),
     setIpMode: () => '{"ok":true}',
     rerollIps: () => '{"ok":true}',
-    removeAccount: () => '{"ok":true}',
+    removeAccount: (k) => {
+      const i = ACCOUNTS.findIndex((a) => a.key === k);
+      if (i >= 0) ACCOUNTS.splice(i, 1);
+      return '{"ok":true}';
+    },
     addAccount: () => '{"ok":true,"name":"测试","school":"测试大学"}',
     // 成员迁移：按传进来的 key 列表过滤（和原生实现一致 —— 没选人就报错）
     exportAccounts: (withSecrets, keysJson) => {
@@ -755,6 +759,61 @@ const FRAME = `<!doctype html>
       return;
     }
 
+    // ==== 验证（#confirmtest）：删除确认走自绘毛玻璃弹窗，不再弹原生 AlertDialog
+    if (window.location.hash === "#confirmtest") {
+      d.querySelector('#tabbar .tab[data-tab="scan"]').click();
+      var mask = d.getElementById("confirm-mask");
+      out.beforeHidden = mask ? mask.hidden : null;
+
+      // 点第一个成员右边的 ×
+      var xBtn = d.querySelector("#accounts button[data-x]");
+      out.xBtnFound = !!xBtn;
+      var who = xBtn ? xBtn.dataset.x : "";
+      xBtn.click();
+
+      out.afterHidden = mask ? mask.hidden : null;
+      out.msg = (d.getElementById("confirm-msg") || {}).textContent || "";
+      out.title = (d.getElementById("confirm-title") || {}).textContent || "";
+      var okBtn = d.getElementById("confirm-ok");
+      var cancelBtn = d.getElementById("confirm-cancel");
+      var panel = mask ? mask.querySelector(".modal-panel") : null;
+      var pcs = panel ? w.getComputedStyle(panel) : null;
+      out.panelBg = pcs ? pcs.backgroundColor : "";
+      out.panelFilter = pcs ? (pcs.backdropFilter || pcs.webkitBackdropFilter || "") : "";
+      out.maskFilter = mask ? (w.getComputedStyle(mask).backdropFilter || "") : "";
+      out.okClass = okBtn ? okBtn.className : "";
+      out.okColor = okBtn ? w.getComputedStyle(okBtn).backgroundColor : "";
+      out.okText = okBtn ? okBtn.textContent : "";
+      out.cancelClass = cancelBtn ? cancelBtn.className : "";
+      out.cancelBg = cancelBtn ? w.getComputedStyle(cancelBtn).backgroundColor : "";
+
+      // 点「取消」-> 不该删。注意 askConfirm 是 Promise，删除要等微任务，弹窗 220ms 后才隐藏，
+      // 所以这里必须延时再检查（同步读会永远是"还没删"）。
+      var before = d.querySelectorAll("#accounts button[data-x]").length;
+      cancelBtn.click();
+      setTimeout(function () {
+        out.afterCancelHidden = mask.hidden;
+        out.countAfterCancel = d.querySelectorAll("#accounts button[data-x]").length;
+        out.notDeletedOnCancel = out.countAfterCancel === before;
+
+        // 再点 ×，这次点「确定」-> 应该删掉
+        d.querySelector("#accounts button[data-x]").click();
+        out.secondMsg = (d.getElementById("confirm-msg") || {}).textContent || "";
+        d.getElementById("confirm-ok").click();
+        setTimeout(function () {
+          out.countAfterOk = d.querySelectorAll("#accounts button[data-x]").length;
+          out.deletedOnOk = out.countAfterOk === before - 1;
+          out.deletedWho = who;
+          out.calls = (w.__calls || []).filter(function (c) {
+            return c.indexOf("removeAccount(") === 0;
+          });
+          // 最后再打开一次留着，让截图能拍到毛玻璃的样子
+          d.querySelector("#accounts button[data-x]").click();
+          sendDiag();
+        }, 400);
+      }, 400);
+      return;
+    }
     // ==== 验证（#hittest）：没弹窗的时候，界面上能不能点到东西
     //   重点：modal-mask 平时必须 display:none，否则它是全屏透明层，会把所有点击吃掉
     if (window.location.hash === "#hittest") {

@@ -289,6 +289,22 @@
       </div>
     </div>
 
+    <!--
+      确认弹窗：替代原生 confirm / AlertDialog。
+      毛玻璃（面板半透明 + backdrop-filter 模糊背景），
+      主按钮用危险色，次按钮是幽灵样式。
+    -->
+    <div class="modal-mask" id="confirm-mask" hidden>
+      <div class="modal-panel confirm-panel" role="alertdialog" aria-modal="true">
+        <div class="modal-title" id="confirm-title">确认</div>
+        <div class="confirm-msg" id="confirm-msg"></div>
+        <div class="confirm-actions">
+          <button type="button" class="ghost" id="confirm-cancel">取消</button>
+          <button type="button" class="danger" id="confirm-ok">确定</button>
+        </div>
+      </div>
+    </div>
+
     <!-- ===== 底部三栏切换 ===== -->
     <nav class="tabbar" id="tabbar">
       <button class="tab active" data-tab="scan"><span class="ic"><svg class="ic-svg" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><!-- 扫码取景框：四角括号 + 中心扫描线 --><path d="M6.5 3.5 H5.3 A1.8 1.8 0 0 0 3.5 5.3 V6.5" /><path d="M17.5 3.5 H18.7 A1.8 1.8 0 0 1 20.5 5.3 V6.5" /><path d="M20.5 17.5 V18.7 A1.8 1.8 0 0 1 18.7 20.5 H17.5" /><path d="M6.5 20.5 H5.3 A1.8 1.8 0 0 1 3.5 18.7 V17.5" /><path d="M8 12 H16" /></svg></span>扫码签到</button>
