@@ -1,0 +1,397 @@
+/**
+ * 探测「签到签出」（type=4）考勤：怎么建、学生侧返回哪些字段、怎么签入/签出。
+ *
+ * 已知（教师的网页包 captures/web/app.*.js 里）：
+ *   /AttenceApi/addCheckinAttence { courseid, title, duration, checkouttime }
+ * 界面文案里有「考勤时长」「分钟后考勤自动结束」「下次考勤时间」「到时自动通知考勤」。
+ *
+ * 只在**自己的测试课程**里操作（课程名片段从命令行传），结束一律删干净。
+ *
+ * 用法: node tools/exp-inout.ts <课程名片段> [模式]
+ */
+import { KtpClient } from "../src/client.ts";
+import { loadConfig, resolveAccount, setCachedToken } from "../src/config.ts";
+
+const config = loadConfig();
+
+async function makeClient(label: string): Promise<KtpClient> {
+  const account = resolveAccount(label);
+  const client = new KtpClient({ label, fakeIpPrefixes: config.fakeIpPrefixes });
+  setCachedToken(label, await client.login(account.email, account.password));
+  return client;
+}
+
+const teacher = await makeClient("teacher");
+const stu = await makeClient("stu");
+
+async function findCourse(fragment: string): Promise<string> {
+  const res = await teacher.call("/CourseApi/semesterCourseList", {});
+  const data = res.json?.data;
+  const list: any[] = Array.isArray(data) ? data : (data?.lists ?? []);
+  const flat: any[] = [];
+  for (const it of list) {
+    if (Array.isArray(it?.lists)) flat.push(...it.lists);
+    else flat.push(it);
+  }
+  if (!fragment) {
+    console.log("用法: node tools/exp-inout.ts <课程名片段> [mode]");
+    for (const c of flat.slice(0, 20)) console.log("  -", c.coursename ?? c.name);
+    process.exit(1);
+  }
+  const hit = flat.find((c) => String(c.coursename ?? c.name ?? "").includes(fragment));
+  if (!hit) {
+    console.log(`没找到名字里含「${fragment}」的课程`);
+    process.exit(1);
+  }
+  return String(hit.id ?? hit.courseid);
+}
+
+const courseid = await findCourse(process.argv[2] ?? "");
+const mode = process.argv[3] ?? "try";
+console.log("测试课程 id =", courseid, " 模式 =", mode);
+process.on("unhandledRejection", (e) => console.error("UNHANDLED:", e));
+process.on("uncaughtException", (e) => console.error("UNCAUGHT:", e));
+
+const now = Math.floor(Date.now() / 1000);
+
+/** 建一个考勤，返回 id；失败返回 null 并打印原因 */
+async function create(label: string, duration: any, checkouttime: any): Promise<string | null> {
+  const res = await teacher.call("/AttenceApi/addCheckinAttence", {
+    courseid,
+    title: `签入签出实验-${label}(自动删)`.slice(0, 30),
+    duration,
+    checkouttime,
+  });
+  const id =
+    res.json?.data?.data?.id ??
+    res.json?.data?.attenceid ??
+    res.json?.data?.attence?.id ??
+    null;
+  console.log(`\n[${label}] duration=${JSON.stringify(duration)} checkouttime=${JSON.stringify(checkouttime)}`);
+  console.log("  ->", JSON.stringify(res.json).slice(0, 420));
+  return id ? String(id) : null;
+}
+
+async function dumpOngoing(tag: string) {
+  console.log(`  [${tag}] 调 getNotFinishAttenceStudent ...`);
+  let nf: any;
+  try {
+    nf = await stu.call("/AttenceApi/getNotFinishAttenceStudent", { courseid });
+  } catch (e) {
+    console.error("  stu.call 抛异常:", e);
+    return [];
+  }
+  console.log(`  [${tag}] 返回 status=${nf.status}`);
+  const raw = nf.json;
+  const lists = raw?.data?.lists ?? raw?.data ?? [];
+  console.log(`  [${tag}] 学生 getNotFinishAttenceStudent: ${JSON.stringify(raw).slice(0, 300)}`);
+  const arr: any[] = Array.isArray(lists) ? lists : [];
+  for (const x of arr) {
+    if (String(x.type) === "4") {
+      console.log("  >>> type=4 条目:", JSON.stringify(x).slice(0, 700));
+    }
+  }
+  return arr;
+}
+
+async function cleanup(id: string | null) {
+  if (!id) return;
+  const over = await teacher.call("/AttenceApi/overAttence", { id });
+  const del = await teacher.call("/AttenceApi/delAttence", { attenceid: id });
+  console.log(`  清理 ${id}: over=${over.json?.status} del=${del.json?.status}`);
+}
+
+if (mode === "try") {
+  // 1) 最可能的：duration=分钟数，checkouttime=unix 秒（在 duration 之后）
+  const a = await create("A", 1, now + 120);
+  try {
+    if (a) {
+      await dumpOngoing("A");
+      console.log("  用学生的 getAttenceList 看？ 先不");
+    }
+  } finally {
+    await cleanup(a);
+  }
+}
+
+if (mode === "shapes") {
+  const cases: Array<[string, any, any]> = [
+    ["B1", "1", String(now + 120)],
+    ["B2", 1, "00:02"],
+    ["B3", "1", 2],
+    ["B4", 30, now + 1800],
+  ];
+  for (const [l, d, c] of cases) {
+    const id = await create(l, d, c);
+    try {
+      if (id) {
+        const nf = await stu.call("/AttenceApi/getNotFinishAttenceStudent", { courseid });
+        const lists = nf.json?.data?.lists ?? [];
+        const hit = lists.find((x: any) => String(x.id) === id);
+        console.log(`  [${l}] 学生侧可见: ${hit ? "✅" : "❌"}  ` + (hit ? JSON.stringify(hit).slice(0, 600) : ""));
+      }
+    } finally {
+      await cleanup(id);
+    }
+  }
+}
+
+if (mode === "clean") {
+  // 清掉之前没删成的实验考勤（学生的未完成列表里，标题带「签入签出实验」的 type=4）
+  const nf = await stu.call("/AttenceApi/getNotFinishAttenceStudent", { courseid });
+  const arr: any[] = nf.json?.data?.lists ?? [];
+  let n = 0;
+  for (const x of arr) {
+    if (String(x.type) === "4" && String(x.title ?? "").includes("签入签出实验")) {
+      const over = await teacher.call("/AttenceApi/overAttence", { id: x.id });
+      const del = await teacher.call("/AttenceApi/delAttence", { attenceid: x.id });
+      console.log(`  清理 ${x.id} (${x.title}): over=${over.json?.status} del=${del.json?.status}`);
+      n++;
+    }
+  }
+  console.log(`共清理 ${n} 条`);
+}
+
+if (mode === "flow") {
+  const now2 = Math.floor(Date.now() / 1000);
+  const wait = Number(process.argv[4] ?? 90); // 签出时间设在多少秒后
+  const id = await create("flow", 3, now2 + wait);
+  if (!id) process.exit(1);
+  try {
+    await dumpOngoing("创建后");
+    console.log("\n--- 学生提交签入（checkin {id}）---");
+    const r1 = await stu.call("/AttenceApi/checkin", { id, code: "", unusual: "", clienttype: 1 });
+    console.log("  ->", JSON.stringify(r1.json).slice(0, 420));
+
+    console.log("\n--- 立刻再提交一次（看是不是签出/报错）---");
+    const r2 = await stu.call("/AttenceApi/checkin", { id, code: "", unusual: "", clienttype: 1 });
+    console.log("  ->", JSON.stringify(r2.json).slice(0, 420));
+
+    // 学生侧看到的状态
+    const nf2 = await stu.call("/AttenceApi/getNotFinishAttenceStudent", { courseid });
+    const hit2 = (nf2.json?.data?.lists ?? []).find((x: any) => String(x.id) === id);
+    console.log("  学生未完成列表里这条:", JSON.stringify(hit2).slice(0, 400));
+
+    // 老师侧看结果
+    for (const [label, p, body] of [
+      ["getCheckInResult", "/AttenceApi/getCheckInResult", { id }],
+      ["getAttenceStudent", "/AttenceApi/getAttenceStudent", { attenceid: id }],
+      ["getAttenceList", "/AttenceApi/getAttenceList", { courseid }],
+    ] as const) {
+      const rr = await teacher.call(p, body);
+      console.log(`  老师 ${label}: ${JSON.stringify(rr.json).slice(0, 500)}`);
+    }
+
+    const left = Math.max(0, now2 + wait - Math.floor(Date.now() / 1000));
+    console.log(`\n等 ${left} 秒到签出时间...`);
+    await new Promise((r) => setTimeout(r, (left + 3) * 1000));
+
+    console.log("--- 到点后再提交（应该变成签出）---");
+    const r3 = await stu.call("/AttenceApi/checkin", { id, code: "", unusual: "", clienttype: 1 });
+    console.log("  ->", JSON.stringify(r3.json).slice(0, 420));
+    const r4 = await stu.call("/AttenceApi/checkin", { id, code: "", unusual: "", clienttype: 1 });
+    console.log("  再提交一次 ->", JSON.stringify(r4.json).slice(0, 300));
+
+    const nf3 = await stu.call("/AttenceApi/getNotFinishAttenceStudent", { courseid });
+    const hit3 = (nf3.json?.data?.lists ?? []).find((x: any) => String(x.id) === id);
+    console.log("  签出后学生未完成列表里还有这条吗:", hit3 ? JSON.stringify(hit3).slice(0, 300) : "没有了");
+  } finally {
+    await cleanup(id);
+  }
+}
+
+if (mode === "flow2") {
+  // 更细：签入后都打出来；等到 checkouttime 之后再试各种提交方式
+  const now2 = Math.floor(Date.now() / 1000);
+  const wait = Number(process.argv[4] ?? 70);
+  const id = await create("flow2", 3, now2 + wait);
+  if (!id) process.exit(1);
+  try {
+    console.log("\n--- ① 学生签入 ---");
+    const r1 = await stu.call("/AttenceApi/checkin", { id, code: "", unusual: "", clienttype: 1 });
+    console.log("  ->", JSON.stringify(r1.json));
+
+    const nf = await stu.call("/AttenceApi/getNotFinishAttenceStudent", { courseid });
+    const hit = (nf.json?.data?.lists ?? []).find((x: any) => String(x.id) === id);
+    console.log("  签入后学生未完成列表里还有这条吗:", hit ? JSON.stringify(hit) : "没有了");
+
+    for (const [label, client, p, body] of [
+      ["老师 getCheckInResult", teacher, "/AttenceApi/getCheckInResult", { attenceid: id }],
+      ["老师 getAttenceStudent", teacher, "/AttenceApi/getAttenceStudent", { attenceid: id }],
+      ["老师 getAttenceList", teacher, "/AttenceV2Api/getAttenceList", { attenceid: id }],
+      ["学生 getDigitSignInCheckin", stu, "/AttenceApi/getDigitSignInCheckin", { attenceid: id }],
+    ] as Array<[string, any, string, any]>) {
+      try {
+        const rr = await client.call(p, body);
+        console.log(`  ${label}: ${JSON.stringify(rr.json).slice(0, 700)}`);
+      } catch (e) { console.log(`  ${label} 抛错: ${e}`); }
+    }
+
+    const left = Math.max(0, now2 + wait - Math.floor(Date.now() / 1000));
+    console.log(`\n--- ② 等到签出时间（${left}s 后）---`);
+    await new Promise((r) => setTimeout(r, (left + 3) * 1000));
+
+    for (const [label, body] of [
+      ["{id}", { id, code: "", unusual: "", clienttype: 1 }],
+      ["{id, type:2}", { id, code: "", unusual: "", clienttype: 1, type: 2 }],
+      ["{id, state:2}", { id, code: "", unusual: "", clienttype: 1, state: 2 }],
+    ] as Array<[string, any]>) {
+      // 用不同的学生账号？同一个学生只能签入一次，重复提交看报错
+      const rr = await stu.call("/AttenceApi/checkin", body);
+      console.log(`  到点后提交 ${label} -> ${JSON.stringify(rr.json).slice(0, 300)}`);
+      if (rr.json?.data?.state === 1) break;
+    }
+
+    const nf2 = await stu.call("/AttenceApi/getNotFinishAttenceStudent", { courseid });
+    const hit2 = (nf2.json?.data?.lists ?? []).find((x: any) => String(x.id) === id);
+    console.log("  到点后学生未完成列表里还有这条吗:", hit2 ? JSON.stringify(hit2) : "没有了");
+    const rr2 = await teacher.call("/AttenceApi/getCheckInResult", { attenceid: id });
+    console.log("  到点后老师 getCheckInResult:", JSON.stringify(rr2.json).slice(0, 700));
+  } finally {
+    await cleanup(id);
+  }
+}
+
+if (mode === "flow3") {
+  // 关键：到点后再提交一次，老师端看到的是"签出"还是又一次"签入"？
+  const now2 = Math.floor(Date.now() / 1000);
+  const wait = Number(process.argv[4] ?? 40);
+  const id = await create("flow3", 3, now2 + wait);
+  if (!id) process.exit(1);
+  const mood = async (tag: string) => {
+    const rr = await teacher.call("/AttenceV2Api/getAttenceStudentLists", {
+      attenceid: id,
+      state: "",
+      page: 1,
+      name: "",
+    });
+    console.log(`  [${tag}] 老师 getAttenceStudentLists: ${JSON.stringify(rr.json).slice(0, 1200)}`);
+  };
+  try {
+    console.log("\n--- 签入前 ---");
+    await mood("前");
+    const r1 = await stu.call("/AttenceApi/checkin", { id, code: "", unusual: "", clienttype: 1 });
+    console.log("  签入 ->", JSON.stringify(r1.json).slice(0, 200));
+    await mood("签入后");
+
+    const left = Math.max(0, now2 + wait - Math.floor(Date.now() / 1000));
+    console.log(`\n等到签出时间（${left}s）...`);
+    await new Promise((r) => setTimeout(r, (left + 3) * 1000));
+
+    console.log("  【到点了】先看老师端状态:");
+    await mood("到点未提交");
+    const r2 = await stu.call("/AttenceApi/checkin", { id, code: "", unusual: "", clienttype: 1 });
+    console.log("  到点后提交 ->", JSON.stringify(r2.json).slice(0, 300));
+    await mood("提交后");
+    const r3 = await stu.call("/AttenceApi/checkin", { id, code: "", unusual: "", clienttype: 1 });
+    console.log("  再提交一次 ->", JSON.stringify(r3.json).slice(0, 300));
+  } finally {
+    await cleanup(id);
+  }
+}
+
+if (mode === "flow4") {
+  // 关键实验：duration 给大一点（60）保证签出窗口够宽；在 [checkouttime, overtime] 内提交
+  const now2 = Math.floor(Date.now() / 1000);
+  const wait = Number(process.argv[4] ?? 30);
+  const id = await create("flow4", 60, now2 + wait);
+  if (!id) process.exit(1);
+  const students = async (tag: string) => {
+    for (const st of ["", "0", "1", "all"]) {
+      const rr = await teacher.call("/AttenceV2Api/getAttenceStudentLists", {
+        attenceid: id, state: st, page: 1, name: "",
+      });
+      const d = rr.json?.data;
+      if (d && Array.isArray(d.lists) && d.lists.length) {
+        console.log(`  [${tag}] state=${JSON.stringify(st)} lists[0]: ${JSON.stringify(d.lists[0]).slice(0, 900)}`);
+        return;
+      }
+    }
+    console.log(`  [${tag}] lists 全空（attenceCount 另看）`);
+  };
+  try {
+    const r1 = await stu.call("/AttenceApi/checkin", { id, code: "", unusual: "", clienttype: 1 });
+    console.log("  ① 签入 ->", JSON.stringify(r1.json).slice(0, 160));
+    await students("签入后");
+
+    const left = Math.max(0, now2 + wait - Math.floor(Date.now() / 1000));
+    console.log(`  ...等 ${left} 秒到 checkouttime`);
+    await new Promise((r) => setTimeout(r, (left + 2) * 1000));
+    console.log("  【到点了】");
+    const r2 = await stu.call("/AttenceApi/checkin", { id, code: "", unusual: "", clienttype: 1 });
+    console.log("  ② 到点后提交 ->", JSON.stringify(r2.json).slice(0, 240));
+    await students("签出后");
+    const r3 = await stu.call("/AttenceApi/checkin", { id, code: "", unusual: "", clienttype: 1 });
+    console.log("  ③ 再提交一次 ->", JSON.stringify(r3.json).slice(0, 240));
+  } finally {
+    await cleanup(id);
+  }
+}
+
+if (mode === "flow5") {
+  const now2 = Math.floor(Date.now() / 1000);
+  const wait = Number(process.argv[4] ?? 40);
+  const dur = Number(process.argv[5] ?? 30);
+  const id = await create("flow5", dur, now2 + wait);
+  if (!id) process.exit(1);
+  const raw = async (tag: string) => {
+    const rr = await teacher.call("/AttenceV2Api/getAttenceStudentLists", {
+      attenceid: id, state: "0", page: 1, name: "",
+    });
+    const d = rr.json?.data ?? {};
+    console.log(`  [${tag}] keys=${Object.keys(d).join(",")} lists=${(d.lists ?? []).length} attenceCount=${d.attenceCount} total=${d.total} total_studentCount=${d.total_studentCount}`);
+    if ((d.lists ?? []).length) {
+      console.log(`     lists[0]=${JSON.stringify(d.lists[0]).slice(0, 900)}`);
+    }
+    // 再试试不同 state
+    for (const st of ["1", "2", "3", "late", "early"]) {
+      const r2 = await teacher.call("/AttenceV2Api/getAttenceStudentLists", { attenceid: id, state: st, page: 1, name: "" });
+      const l2 = r2.json?.data?.lists ?? [];
+      if (l2.length) { console.log(`     state=${st} -> ${l2.length} 条: ${JSON.stringify(l2[0]).slice(0, 600)}`); break; }
+    }
+  };
+  try {
+    const r1 = await stu.call("/AttenceApi/checkin", { id, code: "", unusual: "", clienttype: 1 });
+    console.log("  ① 签入 ->", r1.json?.data?.state, r1.json?.data?.info);
+    await raw("签入后");
+
+    const left = Math.max(0, now2 + wait - Math.floor(Date.now() / 1000));
+    console.log(`  ...等 ${left} 秒`);
+    await new Promise((r) => setTimeout(r, (left + 2) * 1000));
+    const r2 = await stu.call("/AttenceApi/checkin", { id, code: "", unusual: "", clienttype: 1 });
+    console.log("  ② 到点后提交 ->", r2.json?.data?.state, r2.json?.data?.info);
+    await raw("签出后");
+  } finally {
+    await cleanup(id);
+  }
+}
+
+if (mode === "flow6") {
+  // 结束后再查名单（可能只有结束后 lists 才有数据）
+  const now2 = Math.floor(Date.now() / 1000);
+  const wait = Number(process.argv[4] ?? 40);
+  const dur = Number(process.argv[5] ?? 30);
+  const id = await create("flow6", dur, now2 + wait);
+  if (!id) process.exit(1);
+  try {
+    const r1 = await stu.call("/AttenceApi/checkin", { id, code: "", unusual: "", clienttype: 1 });
+    console.log("  ① 签入 ->", r1.json?.data?.state, r1.json?.data?.info);
+    const left = Math.max(0, now2 + wait - Math.floor(Date.now() / 1000));
+    await new Promise((r) => setTimeout(r, (left + 2) * 1000));
+    const r2 = await stu.call("/AttenceApi/checkin", { id, code: "", unusual: "", clienttype: 1 });
+    console.log("  ② 到点后提交 ->", r2.json?.data?.state, r2.json?.data?.info);
+
+    // 看老师端：先强行结束再查名单
+    const ov = await teacher.call("/AttenceApi/overAttence", { id });
+    console.log("  overAttence ->", ov.json?.status, ov.json?.message);
+    for (const st of ["", "0", "1", "2", "3", "4"]) {
+      const rr = await teacher.call("/AttenceV2Api/getAttenceStudentLists", { attenceid: id, state: st, page: 1, name: "" });
+      const l = rr.json?.data?.lists ?? [];
+      console.log(`  state=${JSON.stringify(st)} lists=${l.length}` + (l.length ? " -> " + JSON.stringify(l[0]).slice(0, 900) : ""));
+    }
+    const sum = await teacher.call("/SummaryApi/attence", { courseid, page: 1, size: 5 });
+    console.log("  SummaryApi/attence:", JSON.stringify(sum.json).slice(0, 900));
+  } finally {
+    await cleanup(id);
+  }
+}

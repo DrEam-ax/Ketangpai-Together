@@ -370,11 +370,11 @@ function renderAutoSignHint(r) {
   const place = r.autoPlace || "";
   if (!place) {
     el.textContent =
-      "当前没有选签到位置 —— GPS 签到不会自动签（去「GPS 签到 → 签到位置」选一个）；数字码签到不受影响，仍会自动签";
+      "当前没有选签到位置 —— GPS 签到不会自动签（去「GPS 签到 → 签到位置」选一个）；数字码签到、签到签出不受影响，仍会自动签";
     el.style.color = "var(--warn)";
     return;
   }
-  el.textContent = `当前签到位置：${place}。发现 GPS 签到用它自动签，数字码签到自动读码直接签`;
+  el.textContent = `当前签到位置：${place}。发现 GPS 签到用它自动签，数字码签到自动读码直接签，签到签出到点自动签入 / 签出`;
   el.style.color = "";
 }
 
@@ -635,12 +635,20 @@ function paintPending(box, list) {
     const kind = KIND[it.type] || "签到";
     // signed=true 是监控自动签掉之后原生告诉我们的；signedKeys 是用户手动点的
     const done = it.signed === true || (it.type === "2" && signedKeys.has(signKey(it.id)));
+    // 签到签出（type=4）：把服务端给的签出时间显示出来（HH:mm）
+    let extra = "";
+    if (it.type === "4" && it.checkouttime) {
+      const d = new Date(Number(it.checkouttime) * 1000);
+      const hh = String(d.getHours()).padStart(2, "0");
+      const mm = String(d.getMinutes()).padStart(2, "0");
+      extra = " · 签出 " + hh + ":" + mm + (done ? "（已签入 ✓）" : "");
+    }
     // 勾了几个人就签几个人（和扫码多签一致的思路）
     const idleText = selCount > 1 ? `立即签到（${selCount} 人）` : "立即签到";
     el.innerHTML =
       `<span class="who2">${esc(it.course)}<br /><span class="kind">${esc(kind)}${
         it.title ? " · " + esc(it.title) : ""
-      }</span></span>` +
+      }${esc(extra)}</span></span>` +
       (it.type === "2"
         ? `<button class="mini" data-sign="${esc(it.id)}" data-keys="${selCount}"${
             done ? " disabled" : ""

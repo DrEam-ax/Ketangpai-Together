@@ -55,6 +55,7 @@ const MOCK = `
   var SIGNED = 0;         // signLocationNow 被调用了几次
   var PEND_SIGNED = false; // 模拟"监控已经自动签掉了"（GPS 那条）
   var PEND_SIGNED_DIGIT = false; // 同上，数字码那条
+  var PEND_SIGNED_INOUT = false; // 同上，签到签出那条
   var WAKE = true;         // 唤醒锁是否拿到
   var BATT_OK = false;     // 是否已在电池优化白名单
   var POLL_MS = 10000;     // 检查频率（setPollSeconds 会改它）
@@ -110,6 +111,7 @@ const MOCK = `
         { course: "高等数学", id: "att1", type: "2", title: "2026.10.14", signed: PEND_SIGNED },
         { course: "大学英语（名字很长很长很长很长）", id: "att2", type: "3", title: "2026.10.14" },
         { course: "大学物理", id: "att3", type: "1", title: "2026.12.08", signed: PEND_SIGNED_DIGIT },
+        { course: "线性代数", id: "att4", type: "4", title: "2026.12.22", checkouttime: "1797953817", signed: PEND_SIGNED_INOUT },
       ],
     }),
     setPrimary: (k) => { PRIMARY = k; return '{"ok":true}'; },
@@ -759,6 +761,28 @@ const FRAME = `<!doctype html>
       return;
     }
 
+    // ==== 验证（#inouttest）：签到签出（type=4）的提示与签出时间展示
+    if (window.location.hash === "#inouttest") {
+      d.querySelector('#tabbar .tab[data-tab="settings"]').click();
+      var mb = d.getElementById("monbox");
+      if (mb) mb.open = true;
+      out.hintText = (d.getElementById("auto-sign-hint") || {}).textContent || "";
+      out.hintMentionsInout = /签到签出/.test(out.hintText);
+
+      // 把主成员切一下让 loadMonitor 重跑（mock 会返回 pending）
+      d.getElementById("primary").dispatchEvent(new Event("change"));
+      var pendBox = d.getElementById("pending");
+      out.pendingHasInout = pendBox ? /签到签出/.test(pendBox.textContent) : false;
+      out.pendingShowsCheckout = pendBox ? /签出 [0-9][0-9]:[0-9][0-9]/.test(pendBox.textContent) : false;
+      out.pendingText = pendBox ? pendBox.textContent.replace(/\s+/g, " ").slice(0, 300) : "";
+
+      // 自动签入后应显示「已签入 ✓」
+      w.PEND_SIGNED_INOUT = true;
+      d.getElementById("primary").dispatchEvent(new Event("change"));
+      out.pendingShowsSignedIn = pendBox ? /已签入 ✓/.test(pendBox.textContent) : false;
+      sendDiag();
+      return;
+    }
     // ==== 验证（#undotest）：删除成员 -> 原地撤销条 -> 5 秒后才真删
     if (window.location.hash === "#undotest") {
       d.querySelector('#tabbar .tab[data-tab="scan"]').click();

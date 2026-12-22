@@ -16,6 +16,7 @@ import android.os.PowerManager;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
@@ -49,6 +50,8 @@ public class MonitorService extends Service {
   static final String CHANNEL_MONITOR = "ktp_monitor";
   static final int ID_MONITOR = 1001;
   static final int ID_ALERT = 2001;
+  /** 到点自动签出的通知（和签到提醒分开一个 id，别互相覆盖） */
+  static final int ID_OUT = 2002;
 
   /**
    * 默认轮询间隔。
@@ -327,7 +330,9 @@ public class MonitorService extends Service {
                               c.optString("coursename", "未知课程"),
                               it.optString("id"),
                               it.optString("type", ""),
-                              it.optString("title", "")
+                              it.optString("title", ""),
+                              it.optString("checkouttime", ""),
+                              it.optString("createtime", "")
                             });
                       }
                     }
@@ -351,17 +356,23 @@ public class MonitorService extends Service {
     try {
       List<String[]> ongoing = scanOngoing(this);
       lastCheckAt = System.currentTimeMillis();
+      // 签入签出（type=4）：签入成功后这条就从学生的「未完成」列表里消失了，
+      // 但签出还得等到 checkouttime —— 所以到点签出必须在 early return 之前跑。
+      String outNote = processPendingCheckouts();
       if (ongoing.isEmpty()) {
         pendingJson = "[]";
-        lastStatus = "正常 · " + lastCourseCount + " 门课都没有在签到";
+        lastStatus =
+            "正常 · " + lastCourseCount + " 门课都没有在签到" + (outNote.isEmpty() ? "" : " · " + outNote);
         updateMonitorNotification(lastStatus);
         return;
       }
 
-      // ---- 自动签到（GPS + 数字码）----
+      // ---- 自动签到（GPS + 数字码 + 签到签出）----
       // GPS：用用户提前在「GPS 签到 → 签到位置」里选好的坐标签。
       // 数字码：码能直接从 getDigitAttence 读出来（实测学生账号也读得到），
       //         所以也不需要任何人参与 —— 读码 → 提交，和 GPS 一样全自动。
+      // 签到签出（type=4）：列表里带 checkouttime；立刻签入，把 checkouttime 记下来，
+      //         到点再提交一次就是签出（服务端按时间判断）。不需要位置、不需要码。
       // 前提不满足时不签（GPS 没位置 / 数字码读不到码），但列表照样显示，让人手动处理。
       JSONObject acc = KtpApi.primaryAccount(prefs);
       String who = acc == null ? "" : acc.optString("key", "");
@@ -380,19 +391,24 @@ public class MonitorService extends Service {
         item.put("id", o[1]);
         item.put("type", o[2]);
         item.put("title", o[3]);
+        if (o.length > 4) item.put("checkouttime", o[4]);
+        if (o.length > 5) item.put("createtime", o[5]);
 
         boolean gps = "2".equals(o[2]);
         boolean digit = "1".equals(o[2]);
+        boolean inout = "4".equals(o[2]);
         boolean done = false;
         String err = null;
         // 自动签到成功后通知里显示的说明（GPS 是位置，数字码是码）
         String detail = "";
 
-        if (gps || digit) {
+        if (gps || digit || inout) {
           String sk = who + "|" + o[1];
           if (autoSigned.contains(sk)) {
             done = true; // 前几轮已经替这个人签过了
-            detail = gps ? (placeName.isEmpty() ? "" : "位置：" + placeName) : "数字码";
+            if (gps) detail = placeName.isEmpty() ? "" : "位置：" + placeName;
+            else if (digit) detail = "数字码";
+            else detail = "已签入";
           } else {
             JSONObject r = null;
             if (gps) {
@@ -402,7 +418,7 @@ public class MonitorService extends Service {
                 r = CheckinHelper.signLocation(this, o[1]);
                 detail = placeName.isEmpty() ? "" : "位置：" + placeName;
               }
-            } else {
+            } else if (digit) {
               // 数字码：先把码读出来，读不到就没法签
               String code = "";
               try {
@@ -418,6 +434,10 @@ public class MonitorService extends Service {
                 detail = "数字码：" + code;
                 r = CheckinHelper.signDigit(this, o[1], code);
               }
+            } else {
+              // 签到签出：先签入（此刻一定还没签过 —— 签过了这条就不在列表里了）
+              r = CheckinHelper.signInOut(this, o[1]);
+              detail = "已签入";
             }
 
             if (r != null) {
@@ -425,6 +445,7 @@ public class MonitorService extends Service {
                 autoSigned.add(sk);
                 saveAutoSigned();
                 done = true;
+                if (inout) rememberCheckout(sk, o[1], o[0], o[3], o.length > 4 ? o[4] : "");
               } else {
                 err = r.optString("message", "");
               }
@@ -435,7 +456,7 @@ public class MonitorService extends Service {
         if (done) item.put("signed", true);
         pend.put(item);
 
-        if (gps || digit) {
+        if (gps || digit || inout) {
           if (done) {
             if (autoOk.length() > 0) autoOk.append('、');
             autoOk.append(o[0]);
@@ -454,11 +475,127 @@ public class MonitorService extends Service {
       StringBuilder status = new StringBuilder("发现正在签到：" + sb);
       if (autoOk.length() > 0) status.append(" · 已自动签到：").append(autoOk);
       if (autoErr.length() > 0) status.append(" · 自动签到失败：").append(autoErr);
+      if (!outNote.isEmpty()) status.append(" · ").append(outNote);
       lastStatus = status.toString();
       updateMonitorNotification(lastStatus);
     } catch (Exception e) {
       lastStatus = "检查出错：" + e.getMessage();
       updateMonitorNotification(lastStatus);
+    }
+  }
+
+  // ================================================================ 签到签出（type=4）
+
+  /** 签入成功后，把「这条考勤的签出时间」记到 prefs 里，到点再提交一次就是签出。 */
+  private void rememberCheckout(String sk, String id, String course, String title, String checkouttime) {
+    try {
+      long out = Long.parseLong(checkouttime);
+      if (out <= 0) return;
+      JSONObject all = new JSONObject(prefs.getString("pendingCheckout", "{}"));
+      JSONObject e = new JSONObject();
+      e.put("id", id);
+      e.put("course", course);
+      e.put("title", title == null ? "" : title);
+      e.put("checkouttime", out);
+      all.put(sk, e);
+      prefs.edit().putString("pendingCheckout", all.toString()).apply();
+    } catch (Exception ignored) {
+    }
+  }
+
+  /**
+   * 到点替主成员签出。
+   *
+   * 签入完成后，这条考勤就从「未完成」列表里消失了 —— 所以不能靠扫描列表发现签出，
+   * 只能靠签入时记下的 checkouttime 定时触发。
+   *
+   * 返回要拼到状态行里的文字（没有就空串）。
+   */
+  private String processPendingCheckouts() {
+    try {
+      JSONObject all = new JSONObject(prefs.getString("pendingCheckout", "{}"));
+      if (all.length() == 0) return "";
+      JSONObject acc = KtpApi.primaryAccount(prefs);
+      String who = acc == null ? "" : acc.optString("key", "");
+      long now = System.currentTimeMillis() / 1000;
+      StringBuilder ok = new StringBuilder();
+      StringBuilder err = new StringBuilder();
+      List<String> drop = new ArrayList<>();
+      Iterator<String> it = all.keys();
+      while (it.hasNext()) {
+        String sk = it.next();
+        if (!sk.startsWith(who + "|")) continue; // 只管当前主成员
+        JSONObject e = all.optJSONObject(sk);
+        if (e == null) {
+          drop.add(sk);
+          continue;
+        }
+        long out = e.optLong("checkouttime", 0);
+        if (out <= 0 || now < out) continue; // 还没到点
+        String id = e.optString("id", "");
+        String course = e.optString("course", "");
+        JSONObject r = CheckinHelper.signInOut(this, id);
+        if (r.optBoolean("ok")) {
+          drop.add(sk);
+          if (ok.length() > 0) ok.append('、');
+          ok.append(course);
+          notifyAutoOut(course, e.optString("title", ""));
+        } else {
+          String m = r.optString("message", "");
+          if (err.length() > 0) err.append('、');
+          err.append(course).append("（").append(m).append("）");
+          // 已经结束 / 已经签过 / 拖过半小时 —— 不再重试，免得每轮都发请求
+          if (m.contains("已经结束") || m.contains("已参与") || m.contains("已签") || now > out + 1800) {
+            drop.add(sk);
+          }
+        }
+      }
+      for (String k : drop) all.remove(k);
+      if (!drop.isEmpty()) prefs.edit().putString("pendingCheckout", all.toString()).apply();
+      StringBuilder note = new StringBuilder();
+      if (ok.length() > 0) note.append("已自动签出：").append(ok);
+      if (err.length() > 0) {
+        if (note.length() > 0) note.append(" · ");
+        note.append("签出失败：").append(err);
+      }
+      return note.toString();
+    } catch (Exception e) {
+      return "";
+    }
+  }
+
+  /** 到点自动签出成功：一条绿色的「已自动签出」通知（和自动签到同一档横幅）。 */
+  private void notifyAutoOut(String course, String title) {
+    try {
+      NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+      if (nm == null) return;
+      Notification.Builder b =
+          Build.VERSION.SDK_INT >= 26
+              ? new Notification.Builder(this, CHANNEL_ALERT)
+              : new Notification.Builder(this);
+      PendingIntent tap =
+          PendingIntent.getActivity(
+              this,
+              0,
+              new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+              PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+      b.setSmallIcon(R.drawable.ic_notify)
+          .setPriority(Notification.PRIORITY_HIGH)
+          .setDefaults(Notification.DEFAULT_ALL)
+          .setAutoCancel(true)
+          .setContentIntent(tap)
+          .setColor(0xFF34C759)
+          .setContentTitle("✅ 已自动签出：" + course)
+          .setContentText("签到签出" + (title.isEmpty() ? "" : " · " + title))
+          .setStyle(
+              new Notification.BigTextStyle()
+                  .bigText(
+                      "已替你完成「"
+                          + course
+                          + "」的签出"
+                          + (title.isEmpty() ? "" : "（" + title + "）")));
+      nm.notify(ID_OUT, b.build());
+    } catch (Exception ignored) {
     }
   }
 

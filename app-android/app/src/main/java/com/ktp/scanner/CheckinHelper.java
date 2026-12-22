@@ -151,6 +151,47 @@ final class CheckinHelper {
     return String.format(java.util.Locale.US, "%.6f", v);
   }
 
+  // ================================================================ 签到签出（type=4）
+
+  /**
+   * 签到签出：签入和签出用的是**同一个接口** /AttenceApi/checkin {id}，
+   * 由服务端按当前时间决定这次算签入还是签出。
+   *
+   * 实测（tools/exp-inout.ts，只在测试课程里建删）：
+   *   - 建完考勤后立刻提交 → data.state=1, info="签到成功"（签入）
+   *   - 签入后这条会从学生的"未完成"列表里消失
+   *   - 到 checkouttime 之后再提交 → 仍返回 state=1（这次是签出）
+   *   - 再提交一次 → 30315「考勤已经结束，无法再签到」
+   *   - checkouttime 早于 createtime+duration 会被拒：
+   *     30304「考勤签出时间不能小于签入结束时间」
+   *
+   * 注意：服务端对签出也回 "签到成功"（同一个 info），判断成功就看 state==1。
+   */
+  static JSONObject signInOut(Context ctx, String attenceId) {
+    JSONObject out = new JSONObject();
+    try {
+      SharedPreferences prefs = ctx.getSharedPreferences(MonitorService.PREFS, Context.MODE_PRIVATE);
+      JSONObject acc = KtpApi.primaryAccount(prefs);
+      if (acc == null) return err("还没选主成员");
+      String ip = KtpApi.ipForAccount(prefs, acc);
+      String token = KtpApi.ensureToken(prefs, acc, ip);
+      JSONObject res = KtpApi.digitCheckin(attenceId, "", token, ip);
+      JSONObject data = res.optJSONObject("data");
+      int state = data == null ? -1 : data.optInt("state", -1);
+      boolean ok = state == 1;
+      out.put("ok", ok);
+      out.put("state", state);
+      out.put("message", res.optString("message", ok ? "签到成功" : "签到失败"));
+    } catch (Exception e) {
+      try {
+        out.put("ok", false);
+        out.put("message", String.valueOf(e.getMessage()));
+      } catch (Exception ignored) {
+      }
+    }
+    return out;
+  }
+
   // ================================================================ 数字码签到
 
   /**
