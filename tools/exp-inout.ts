@@ -395,3 +395,47 @@ if (mode === "flow6") {
     await cleanup(id);
   }
 }
+
+if (mode === "probe") {
+  // 学生侧能不能读到"签退什么时候关"（overtime/duration 等）？
+  const now2 = Math.floor(Date.now() / 1000);
+  const id = await create("probe", 30, now2 + 40);
+  if (!id) process.exit(1);
+  try {
+    const probes: Array<[string, any, string, any]> = [
+      ["stu getNotFinishAttenceStudent", stu, "/AttenceApi/getNotFinishAttenceStudent", { courseid }],
+      ["stu getNotFinishAttence", stu, "/AttenceApi/getNotFinishAttence", { courseid }],
+      ["stu getNotFinishAttenceList", stu, "/AttenceApi/getNotFinishAttenceList", { courseid }],
+      ["stu getStudentNotFinishAttence", stu, "/AttenceApi/getStudentNotFinishAttence", { courseid }],
+      ["stu getAllNotFinishAttence", stu, "/AttenceApi/getAllNotFinishAttence", { courseid }],
+      ["stu getDigitAttence", stu, "/AttenceApi/getDigitAttence", { id }],
+      ["stu attence {id}", stu, "/AttenceApi/attence", { id }],
+      ["stu attence {attenceid}", stu, "/AttenceApi/attence", { attenceid: id }],
+      ["stu getCheckInResult", stu, "/AttenceApi/getCheckInResult", { attenceid: id }],
+      ["stu getAttenceList v2", stu, "/AttenceV2Api/getAttenceList", { attenceid: id }],
+      ["stu getAttenceList v2 course", stu, "/AttenceV2Api/getAttenceList", { courseid }],
+      ["stu getAttenceStudentLists", stu, "/AttenceV2Api/getAttenceStudentLists", { attenceid: id, state: "", page: 1, name: "" }],
+      ["stu getDigitSignInCheckin", stu, "/AttenceApi/getDigitSignInCheckin", { attenceid: id }],
+      ["stu SummaryApi/attence", stu, "/SummaryApi/attence", { courseid, page: 1, size: 3 }],
+      ["teacher getNotFinishAttence (老师)", teacher, "/AttenceApi/getNotFinishAttence", { courseid }],
+      ["teacher getNotFinishAttenceStudent", teacher, "/AttenceApi/getNotFinishAttenceStudent", { courseid }],
+    ];
+    for (const [label, client, p, body] of probes) {
+      try {
+        const rr = await client.call(p, body);
+        const s = JSON.stringify(rr.json);
+        const hit = s && s.includes(id);
+        console.log(`  ${label.padEnd(36)} status=${rr.json?.status} ${rr.json?.message ?? ""} ${hit ? "【含本条】" : ""}`);
+        if (hit) {
+          // 把含这条的那段打出来
+          const idx = s.indexOf(id);
+          console.log("      " + s.slice(Math.max(0, idx - 120), idx + 500));
+        } else if (rr.json?.status === 1) {
+          console.log("      返回(无本条): " + s.slice(0, 240));
+        }
+      } catch (e) { console.log(`  ${label} 抛错: ${e}`); }
+    }
+  } finally {
+    await cleanup(id);
+  }
+}

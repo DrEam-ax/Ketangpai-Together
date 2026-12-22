@@ -133,6 +133,11 @@
                 <span class="pf-val"></span><span class="pf-chev">⌄</span>
               </button>
               <div class="tip pre" id="auto-sign-hint"></div>
+              <div class="dim small">
+                最早自动签出时间（用于「签到签出」）。留空 = 卡在签退窗口关闭前自动签退；
+                填了就一定不会早于这个时间签出。
+              </div>
+              <input type="time" id="checkout-earliest" />
               <button id="mon-whitelist" class="ghost" style="display: none">
                 申请加入电池优化白名单（防被杀）
               </button>

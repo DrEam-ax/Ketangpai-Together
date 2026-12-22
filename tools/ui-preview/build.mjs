@@ -59,6 +59,7 @@ const MOCK = `
   var WAKE = true;         // 唤醒锁是否拿到
   var BATT_OK = false;     // 是否已在电池优化白名单
   var POLL_MS = 10000;     // 检查频率（setPollSeconds 会改它）
+  var EARLIEST_OUT = "";   // 最早自动签出时间（setEarliestCheckout 会改它）
   var NOTIF_OK = true;     // 通知权限
   var FAIL_KEYS = [];      // 模拟"这些人不在该课程、签不上"
   window.Android = {
@@ -102,6 +103,7 @@ const MOCK = `
       lastCheckAt: Date.now(),
       notifGranted: NOTIF_OK,
       pollMs: POLL_MS,
+    earliestCheckout: EARLIEST_OUT,
       oneShotSeq: ONESHOT,
       oneShotRunning: false,
       roomLat: "39.904200",
@@ -116,6 +118,7 @@ const MOCK = `
     }),
     setPrimary: (k) => { PRIMARY = k; return '{"ok":true}'; },
     setPollSeconds: (s) => { POLL_MS = Number(s) * 1000; return '{"ok":true}'; },
+    setEarliestCheckout: (v) => { EARLIEST_OUT = v || ''; return '{"ok":true}'; },
     requestIgnoreBattery: () => '{"ok":true}',
     requestNotificationPermission: () => '{"ok":true}',
     openUrl: (u) => JSON.stringify({ ok: true, url: u }),
@@ -761,6 +764,26 @@ const FRAME = `<!doctype html>
       return;
     }
 
+    // ==== 验证（#earliesttest）：最早自动签出时间 输入框
+    if (window.location.hash === "#earliesttest") {
+      d.querySelector('#tabbar .tab[data-tab="settings"]').click();
+      var mb2 = d.getElementById("monbox");
+      if (mb2) mb2.open = true;
+      var inp = d.getElementById("checkout-earliest");
+      out.earliestExists = !!inp;
+      out.earliestType = inp ? inp.type : "";
+      out.earliestInitial = inp ? inp.value : "(none)";
+      if (inp) {
+        inp.value = "17:30";
+        inp.dispatchEvent(new Event("change"));
+      }
+      out.earliestStored = w.EARLIEST_OUT;
+      out.calls = (w.__calls || []).filter(function (c) {
+        return c.indexOf("setEarliestCheckout(") === 0;
+      });
+      sendDiag();
+      return;
+    }
     // ==== 验证（#inouttest）：签到签出（type=4）的提示与签出时间展示
     if (window.location.hash === "#inouttest") {
       d.querySelector('#tabbar .tab[data-tab="settings"]').click();

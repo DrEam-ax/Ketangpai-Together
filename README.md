@@ -97,7 +97,7 @@ OPPO/vivo＝「允许后台运行」。
 |---|---|---|
 | **GPS 定位签到** | 必须选了「签到位置」 | 用那个位置的坐标提交 |
 | **数字码签到** | 不需要任何准备 | 先自动读出老师那个码，再提交 |
-| **签到签出**（type=4） | 不需要任何准备 | 检测到就立刻**签入**，记住老师设的 `checkouttime`，到点再提交一次自动**签出** |
+| **签到签出**（type=4） | 不需要任何准备 | 检测到就立刻**签入**；记下签退窗口关闭时间 `overtime`，**卡在关闭前 8 秒**自动提交签出（尽量晚，避免早退） |
 
 - 同一条签到只会自动签一次（不会每轮重复提交）
 - **没选签到位置时只有 GPS 不自动签**（没坐标可报），那行字会变橙色提示；
@@ -107,10 +107,21 @@ OPPO/vivo＝「允许后台运行」。
 
 > **签到签出是怎么签的**（实测，见 `tools/exp-inout.ts`）：签入和签出用**同一个接口**
 > `/AttenceApi/checkin {id}`，服务端按当前时间判断这次算签入还是签出。
-> 签入后这条会从学生的「未完成」列表里消失，所以签出时间（`checkouttime`，unix 秒）
-> 必须在签入成功时记下来，到点再提交一次 —— 签完会弹「✅ 已自动签出：xxx」。
-> 注意：`checkouttime` 必须 ≥ `createtime + duration`（`duration` 单位是**秒**），
-> 否则老师端会被拒（30304）。签入成功后到 `checkouttime` 之前的重复提交会被拒（30315）。
+> 签入后这条会从学生的「未完成」列表里消失，所以签出时间必须在签入成功时记下来。
+>
+> **窗口**：签退窗口 = `[checkouttime, overtime)`，其中 `overtime = checkouttime + duration`
+> （`duration` 单位是**秒**）。到 `overtime` 就关窗 —— 实测再提交返回 30315「考勤已经结束」。
+> `overtime` 学生账号也能读：`/AttenceV2Api/getAttenceList {courseid}` 的
+> `data.AttenceList.list[].overtime`（或 `/SummaryApi/attence` 的 `data.data[].overtime`）。
+>
+> **所以签出不是一到 `checkouttime` 就签**：默认**卡在 `overtime − 8 秒`** 才提交
+> —— 尽量贴近窗口关闭，避免被算早退。临近应签时刻用细粒度定时器（`checkoutTick`），
+> 不再等 10 秒一轮的轮询。签完弹「✅ 已自动签出：xxx」。
+>
+> **还能预选「最早自动签出时间」**（设置 → 签到提醒 → 时间框，HH:mm，可留空）：
+> 填了之后自动签退不会早于这个时间（同时仍不超过 `overtime` 这个上限），
+> 相当于给不想提前签的人加一道保险；留空就是纯卡点。
+> 注意 `checkouttime` 必须 ≥ `createtime + duration`，否则老师端会被拒（30304）。
 
 **可以一次签多个人**（和扫码多签一样）：GPS 签到栏里**勾选的人会一起签**。
 
@@ -224,6 +235,7 @@ OPPO/vivo＝「允许后台运行」。
 | 学生能不能读到老师设的目标位置？ | ❌ 不能，`/AttenceApi/getLocation` 返回 `30202`（教师权限），所以坐标只能自己填 |
 | 数字码能不能读到？ | ✅ **学生账号也能读到**（`getDigitAttence` → `data.data.code`，实测 `code=7032` 提交后 `state=1`）。码错了回「考勤码不正确，请重新输入」 |
 | 签到签出怎么签？ | `/AttenceApi/checkin {id}` 提交两次：建完立刻提交 = **签入**（state=1「签到成功」）；`checkouttime` 之后再提交 = **签出**（仍 state=1）；再提交 → 30315「考勤已经结束」。`checkouttime < createtime + duration` → 30304（`duration` 按**秒**） |
+| 签退窗口什么时候关？ | ✅ 学生可读 `overtime`（`getAttenceList` → `data.AttenceList.list[].overtime`，= `checkouttime + duration`）。窗口 `[checkouttime, overtime)`，到 overtime 再提交返回 30315 |
 | 签到类型 | `1`=数字码 `2`=定位 `3`=二维码 `4`=签到签出 |
 
 ### 关于定位签到那个没验证成功的点

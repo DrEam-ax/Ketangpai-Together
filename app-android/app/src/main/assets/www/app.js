@@ -343,6 +343,11 @@ function loadMonitor() {
   renderDigit(r);
 
   renderPending(r.pending || [], lastCheckStatus);
+
+  // 「最早自动签出时间」：值来自原生（可能被别处改过），用户正在编辑时不要覆盖
+  const ce = $("#checkout-earliest");
+  if (ce && document.activeElement !== ce) ce.value = r.earliestCheckout || "";
+
   loadLocations();
 }
 
@@ -374,7 +379,7 @@ function renderAutoSignHint(r) {
     el.style.color = "var(--warn)";
     return;
   }
-  el.textContent = `当前签到位置：${place}。发现 GPS 签到用它自动签，数字码签到自动读码直接签，签到签出到点自动签入 / 签出`;
+  el.textContent = `当前签到位置：${place}。发现 GPS 签到用它自动签，数字码签到自动读码直接签，签到签出自动签入、卡在关闭前签退`;
   el.style.color = "";
 }
 
@@ -1174,6 +1179,21 @@ $("#poll").addEventListener("change", (e) => {
   native.setPollSeconds(sec);
   log(`检查频率已改为 ${sec} 秒`, "ok");
   loadMonitor();
+});
+
+// 最早自动签出时间（HH:mm；清空 = 卡在签退窗口关闭前自动签）
+$("#checkout-earliest").addEventListener("change", (e) => {
+  const v = e.target.value || "";
+  try {
+    const r = JSON.parse(native.setEarliestCheckout(v));
+    if (!r.ok) {
+      log(`设置最早签出时间失败：${r.error || ""}`, "er");
+      return;
+    }
+    log(v ? `最早自动签出时间已设为 ${v}` : "已取消最早签出时间（卡点签出）", "ok");
+  } catch {
+    log("设置最早签出时间失败", "er");
+  }
 });
 
 $("#mon-notif").addEventListener("click", () => {

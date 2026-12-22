@@ -95,6 +95,34 @@ final class KtpApi {
   }
 
   /**
+   * 读某条签到签出考勤的「关闭时间」overtime（unix 秒）—— 签退窗口是 [checkouttime, overtime)。
+   *
+   * 实测（tools/exp-inout.ts probe 模式）：学生账号能调
+   * /AttenceV2Api/getAttenceList {courseid}，返回的 data.AttenceList.list 里
+   * 每条都有 overtime / checkouttime / duration（overtime = checkouttime + duration）。
+   * 拿不到就返回空串（调用方按旧逻辑 checkouttime 签）。
+   */
+  static String inoutOvertime(String courseid, String attenceId, String token, String ip)
+      throws Exception {
+    JSONObject body = new JSONObject();
+    body.put("courseid", courseid);
+    JSONObject res = call("/AttenceV2Api/getAttenceList", body, token, ip);
+    JSONObject data = res.optJSONObject("data");
+    JSONObject box = data == null ? null : data.optJSONObject("AttenceList");
+    JSONArray arr = box == null ? null : box.optJSONArray("list");
+    if (arr != null) {
+      for (int i = 0; i < arr.length(); i++) {
+        JSONObject it = arr.optJSONObject(i);
+        if (it != null && attenceId.equals(it.optString("id"))) {
+          String ot = it.optString("overtime", "");
+          if (!ot.isEmpty()) return ot;
+        }
+      }
+    }
+    return "";
+  }
+
+  /**
    * 读某条数字码考勤的码。
    *
    * 实测（tools/exp-digit-raw.ts）：**学生账号也能读到**，返回结构是

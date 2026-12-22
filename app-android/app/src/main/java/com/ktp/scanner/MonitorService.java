@@ -332,7 +332,8 @@ public class MonitorService extends Service {
                               it.optString("type", ""),
                               it.optString("title", ""),
                               it.optString("checkouttime", ""),
-                              it.optString("createtime", "")
+                              it.optString("createtime", ""),
+                              c.optString("id")
                             });
                       }
                     }
@@ -364,6 +365,7 @@ public class MonitorService extends Service {
         lastStatus =
             "正常 · " + lastCourseCount + " 门课都没有在签到" + (outNote.isEmpty() ? "" : " · " + outNote);
         updateMonitorNotification(lastStatus);
+        scheduleCheckoutTick();
         return;
       }
 
@@ -445,7 +447,25 @@ public class MonitorService extends Service {
                 autoSigned.add(sk);
                 saveAutoSigned();
                 done = true;
-                if (inout) rememberCheckout(sk, o[1], o[0], o[3], o.length > 4 ? o[4] : "");
+                if (inout) {
+                  // 取「签退窗口关闭时间」overtime —— 卡在关闭前签，才不会被算早退
+                  String overtime = "";
+                  try {
+                    String ip2 = KtpApi.ipForAccount(prefs, acc);
+                    String token2 = KtpApi.ensureToken(prefs, acc, ip2);
+                    String cid = o.length > 6 ? o[6] : "";
+                    if (!cid.isEmpty()) overtime = KtpApi.inoutOvertime(cid, o[1], token2, ip2);
+                  } catch (Exception ignored) {
+                  }
+                  long due = rememberCheckout(sk, o[1], o[0], o[3], o.length > 4 ? o[4] : "", overtime);
+                  if (due > 0) {
+                    java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("HH:mm", java.util.Locale.CHINA);
+                    detail = "已签入，约 " + f.format(new java.util.Date(due * 1000L)) + " 签出";
+                  } else {
+                    detail = "已签入";
+                  }
+                  item.put("overtime", overtime);
+                }
               } else {
                 err = r.optString("message", "");
               }
@@ -478,6 +498,7 @@ public class MonitorService extends Service {
       if (!outNote.isEmpty()) status.append(" · ").append(outNote);
       lastStatus = status.toString();
       updateMonitorNotification(lastStatus);
+      scheduleCheckoutTick();
     } catch (Exception e) {
       lastStatus = "检查出错：" + e.getMessage();
       updateMonitorNotification(lastStatus);
@@ -486,19 +507,127 @@ public class MonitorService extends Service {
 
   // ================================================================ 签到签出（type=4）
 
-  /** 签入成功后，把「这条考勤的签出时间」记到 prefs 里，到点再提交一次就是签出。 */
-  private void rememberCheckout(String sk, String id, String course, String title, String checkouttime) {
+  /** 卡点签出：签退窗口关闭前多少秒提交（给网络往返留余量，又尽量贴近关闭时刻）。 */
+  private static final long CHECKOUT_LEAD_SEC = 8;
+
+  /**
+   * 算出这条待签出的「应签时刻」（unix 秒）。
+   *
+   * 服务端：签退窗口 = [checkouttime, overtime)，overtime = checkouttime + duration。
+   * 早于 checkouttime 签不了；到 overtime 就关窗（实测再提交 30315「考勤已经结束」）。
+   * 所以默认卡在 overtime - LEAD 签出（尽量晚，避免被算早退），
+   * 用户还能在设置里填「最早签出时间」（HH:mm）→ 不早于它（但仍不超过窗口）。
+   */
+  private long dueSeconds(JSONObject e) {
+    long checkout = e.optLong("checkouttime", 0);
+    long overtime = e.optLong("overtime", 0);
+    long due = checkout;
+    if (overtime > checkout) due = Math.max(checkout, overtime - CHECKOUT_LEAD_SEC);
+    long earliest = earliestCheckoutToday();
+    if (earliest > 0) {
+      long limit = overtime > checkout ? overtime - 1 : Long.MAX_VALUE;
+      if (earliest <= limit) due = Math.max(due, earliest);
+    }
+    return due;
+  }
+
+  /** 用户预选的「最早自动签出时间」（设置里的 HH:mm）→ 今天该时刻的 unix 秒；没设返回 0。 */
+  private long earliestCheckoutToday() {
+    try {
+      String s = prefs.getString("earliestCheckout", "");
+      if (s == null || s.trim().isEmpty()) return 0;
+      String[] p = s.trim().split(":");
+      int hh = Integer.parseInt(p[0]);
+      int mm = Integer.parseInt(p[1]);
+      if (hh < 0 || hh > 23 || mm < 0 || mm > 59) return 0;
+      java.util.Calendar c = java.util.Calendar.getInstance();
+      c.set(java.util.Calendar.HOUR_OF_DAY, hh);
+      c.set(java.util.Calendar.MINUTE, mm);
+      c.set(java.util.Calendar.SECOND, 0);
+      c.set(java.util.Calendar.MILLISECOND, 0);
+      return c.getTimeInMillis() / 1000;
+    } catch (Exception e) {
+      return 0;
+    }
+  }
+
+  /** 签入成功后，把这条考勤的签出时间记下来，并排好到点签出。返回应签时刻（失败 0）。 */
+  private long rememberCheckout(
+      String sk, String id, String course, String title, String checkouttime, String overtime) {
     try {
       long out = Long.parseLong(checkouttime);
-      if (out <= 0) return;
+      if (out <= 0) return 0;
       JSONObject all = new JSONObject(prefs.getString("pendingCheckout", "{}"));
       JSONObject e = new JSONObject();
       e.put("id", id);
       e.put("course", course);
       e.put("title", title == null ? "" : title);
       e.put("checkouttime", out);
+      try {
+        long ot = overtime == null ? 0 : Long.parseLong(overtime.trim());
+        if (ot > out) e.put("overtime", ot);
+      } catch (Exception ignored) {
+      }
       all.put(sk, e);
       prefs.edit().putString("pendingCheckout", all.toString()).apply();
+      long due = dueSeconds(e);
+      scheduleCheckoutTick();
+      return due;
+    } catch (Exception ignored) {
+      return 0;
+    }
+  }
+
+  /** 卡点签出的细粒度定时器：临近应签时刻时不再等 10 秒一轮的轮询，到点就提交。 */
+  private final Runnable checkoutTick =
+      new Runnable() {
+        @Override
+        public void run() {
+          try {
+            if (!running) return;
+            String note = processPendingCheckouts();
+            if (!note.isEmpty()) {
+              lastStatus = (lastStatus == null ? "" : lastStatus) + " · " + note;
+              updateMonitorNotification(lastStatus);
+            }
+          } catch (Exception ignored) {
+          }
+          scheduleCheckoutTick();
+        }
+      };
+
+  /** 下一次卡点签出还要等多少毫秒；没有"未来该签的"返回 -1。 */
+  private long nextCheckoutDelayMs() {
+    try {
+      JSONObject all = new JSONObject(prefs.getString("pendingCheckout", "{}"));
+      JSONObject acc = KtpApi.primaryAccount(prefs);
+      String who = acc == null ? "" : acc.optString("key", "");
+      long now = System.currentTimeMillis() / 1000;
+      long minDue = Long.MAX_VALUE;
+      Iterator<String> it = all.keys();
+      while (it.hasNext()) {
+        String sk = it.next();
+        if (!sk.startsWith(who + "|")) continue;
+        JSONObject e = all.optJSONObject(sk);
+        if (e == null) continue;
+        long due = dueSeconds(e);
+        if (due > now) minDue = Math.min(minDue, due);
+      }
+      if (minDue == Long.MAX_VALUE) return -1;
+      long ms = (minDue - now) * 1000L;
+      return Math.min(Math.max(ms, 200), 60_000L);
+    } catch (Exception e) {
+      return -1;
+    }
+  }
+
+  private void scheduleCheckoutTick() {
+    try {
+      handler.removeCallbacks(checkoutTick);
+      if (!running) return;
+      long d = nextCheckoutDelayMs();
+      if (d < 0) return;
+      handler.postDelayed(checkoutTick, d);
     } catch (Exception ignored) {
     }
   }
@@ -507,7 +636,7 @@ public class MonitorService extends Service {
    * 到点替主成员签出。
    *
    * 签入完成后，这条考勤就从「未完成」列表里消失了 —— 所以不能靠扫描列表发现签出，
-   * 只能靠签入时记下的 checkouttime 定时触发。
+   * 只能靠签入时记下的签出时刻定时触发。
    *
    * 返回要拼到状态行里的文字（没有就空串）。
    */
@@ -530,8 +659,8 @@ public class MonitorService extends Service {
           drop.add(sk);
           continue;
         }
-        long out = e.optLong("checkouttime", 0);
-        if (out <= 0 || now < out) continue; // 还没到点
+        long due = dueSeconds(e);
+        if (due <= 0 || now < due) continue; // 还没到点
         String id = e.optString("id", "");
         String course = e.optString("course", "");
         JSONObject r = CheckinHelper.signInOut(this, id);
@@ -545,7 +674,7 @@ public class MonitorService extends Service {
           if (err.length() > 0) err.append('、');
           err.append(course).append("（").append(m).append("）");
           // 已经结束 / 已经签过 / 拖过半小时 —— 不再重试，免得每轮都发请求
-          if (m.contains("已经结束") || m.contains("已参与") || m.contains("已签") || now > out + 1800) {
+          if (m.contains("已经结束") || m.contains("已参与") || m.contains("已签") || now > due + 1800) {
             drop.add(sk);
           }
         }

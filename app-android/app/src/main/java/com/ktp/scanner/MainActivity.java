@@ -758,6 +758,8 @@ public class MainActivity extends Activity {
         // 息屏也能继续检查的关键：CPU 唤醒锁是否真的拿到了
         out.put("wakeLocked", MonitorService.wakeLocked);
         out.put("batteryIgnored", isIgnoringBatteryOptimizations());
+        // 用户预选的「最早自动签出时间」（HH:mm，空 = 不设）
+        out.put("earliestCheckout", prefs.getString("earliestCheckout", ""));
       } catch (Exception e) {
         return errJson(String.valueOf(e.getMessage()));
       }
@@ -775,6 +777,22 @@ public class MainActivity extends Activity {
     public String setPollSeconds(int seconds) {
       long ms = Math.max(5, Math.min(120, seconds)) * 1000L;
       prefs.edit().putLong("pollIntervalMs", ms).apply();
+      return "{\"ok\":true}";
+    }
+
+    /**
+     * 「最早自动签出时间」（HH:mm，空 = 不设）。
+     *
+     * 填了之后：签到签出的自动签退不会早于这个时间（同 GPS 预选位置一样是用户给定的）；
+     * 但不填也安全 —— 默认卡在签退窗口关闭前（overtime - 8s）才签出。
+     */
+    @JavascriptInterface
+    public String setEarliestCheckout(String hhmm) {
+      String v = hhmm == null ? "" : hhmm.trim();
+      if (!v.isEmpty() && !v.matches("\\d{1,2}:\\d{2}")) {
+        return "{\"ok\":false,\"error\":\"格式应为 HH:mm\"}";
+      }
+      prefs.edit().putString("earliestCheckout", v).apply();
       return "{\"ok\":true}";
     }
 
