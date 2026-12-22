@@ -379,7 +379,7 @@ function renderAutoSignHint(r) {
     el.style.color = "var(--warn)";
     return;
   }
-  el.textContent = `当前签到位置：${place}。发现 GPS 签到用它自动签，数字码签到自动读码直接签，签到签出自动签入、卡在关闭前签退`;
+  el.textContent = `当前签到位置：${place}。发现 GPS 签到用它自动签，数字码签到自动读码直接签，签到签出自动签入、到窗口后段自动签退`;
   el.style.color = "";
 }
 

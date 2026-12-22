@@ -507,30 +507,26 @@ public class MonitorService extends Service {
 
   // ================================================================ 签到签出（type=4）
 
-  /** 卡点签出：签退窗口关闭前多少秒提交（给网络往返留余量，又尽量贴近关闭时刻）。 */
-  private static final long CHECKOUT_LEAD_SEC = 8;
-
   /**
    * 算出这条待签出的「应签时刻」（unix 秒）。
    *
-   * 服务端：签退窗口 = [checkouttime, overtime)，overtime = checkouttime + duration。
-   * 早于 checkouttime 签不了；到 overtime 就关窗（实测再提交 30315「考勤已经结束」）。
-   * 所以默认卡在 overtime - LEAD 签出（尽量晚，避免被算早退），
-   * 用户还能在设置里填「最早签出时间」（HH:mm）→ 不早于它（但仍不超过窗口）。
+   * 服务端给的 overtime = checkouttime + duration（实测三个 duration 都对得上），
+   * 但**签退提交被接受的边界并不是 overtime**：duration=30 时 +14~+27 秒里有多次
+   * 返回 30315「考勤已经结束」，同一个 +20 秒又连成 3 次 —— 有抖动，不是干净硬边界；
+   * duration=60 时 +52 秒仍成功。所以不能卡在 overtime−8（实测 duration=30 的 +22 会失败）。
+   *
+   * 默认取签退窗口的 40% 处提交（既不在开场那一瞬，又留足余量）。
+   * 用户还能在设置里填「最早签出时间」（HH:mm）→ 不早于它。
    */
   private long dueSeconds(JSONObject e) {
     long checkout = e.optLong("checkouttime", 0);
     long overtime = e.optLong("overtime", 0);
     long due = checkout;
-    if (overtime > checkout) due = Math.max(checkout, overtime - CHECKOUT_LEAD_SEC);
+    if (overtime > checkout) due = checkout + (overtime - checkout) * 2 / 5;
     long earliest = earliestCheckoutToday();
-    if (earliest > 0) {
-      long limit = overtime > checkout ? overtime - 1 : Long.MAX_VALUE;
-      if (earliest <= limit) due = Math.max(due, earliest);
-    }
+    if (earliest > 0) due = Math.max(due, earliest);
     return due;
   }
-
   /** 用户预选的「最早自动签出时间」（设置里的 HH:mm）→ 今天该时刻的 unix 秒；没设返回 0。 */
   private long earliestCheckoutToday() {
     try {

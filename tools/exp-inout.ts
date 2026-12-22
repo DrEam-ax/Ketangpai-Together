@@ -439,3 +439,61 @@ if (mode === "probe") {
     await cleanup(id);
   }
 }
+
+if (mode === "window") {
+  // 验签退窗口到底关在哪：duration 是"每次考勤的持续时间"（秒）还是别的？
+  //   case A: 窗口内（checkouttime + duration - 4）提交 -> 应该成功（证明窗口确实延伸到了 overtime 附近）
+  //   case B: overtime 之后再提交 -> 应该 30315（证明窗口在 overtime 关）
+  const which = process.argv[4] ?? "A";
+  const now2 = Math.floor(Date.now() / 1000);
+  const dur = 30;
+  const id = await create("win" + which, dur, now2 + 40);
+  if (!id) process.exit(1);
+  try {
+    // 读学生侧 getAttenceList 看 overtime
+    const gl = await stu.call("/AttenceV2Api/getAttenceList", { courseid });
+    const arr: any[] = gl.json?.data?.AttenceList?.list ?? [];
+    const row = arr.find((x: any) => String(x.id) === id);
+    console.log("  学生 getAttenceList 这条:", JSON.stringify(row).slice(0, 420));
+    const ct = Number(row?.checkouttime ?? 0);
+    const ot = Number(row?.overtime ?? 0);
+    console.log(`  createtime=${row?.createtime} checkouttime=${ct} duration=${row?.duration} overtime=${ot}  overtime-checkouttime=${ot - ct}`);
+
+    const r1 = await stu.call("/AttenceApi/checkin", { id, code: "", unusual: "", clienttype: 1 });
+    console.log("  签入 ->", r1.json?.data?.state, r1.json?.data?.info);
+
+    const target = which === "A" ? (ot - 4) : (ot + 2);
+    const wait = target - Math.floor(Date.now() / 1000);
+    console.log(`  case ${which}: 等到 ${target}（${wait > 0 ? "约 " + wait + " 秒后" : "已经过了"}）提交签出...`);
+    if (wait > 0) await new Promise((r) => setTimeout(r, (wait + 1) * 1000));
+    const nowS = Math.floor(Date.now() / 1000);
+    console.log(`  提交时刻 now=${nowS}  (checkouttime ${ct}, overtime ${ot}, 距 overtime ${ot - nowS}s)`);
+    const r2 = await stu.call("/AttenceApi/checkin", { id, code: "", unusual: "", clienttype: 1 });
+    console.log("  提交 ->", JSON.stringify(r2.json).slice(0, 260));
+  } finally {
+    await cleanup(id);
+  }
+}
+
+if (mode === "win2") {
+  // 扫一遍：签退窗口在 checkouttime 之后多久关？duration 是"每次考勤的持续时间"的话，窗口长度可能不是 duration。
+  const offsets = (process.argv[4] ?? "2,12,22").split(",").map(Number);
+  const dur = Number(process.argv[5] ?? 30);
+  for (const off of offsets) {
+    const now2 = Math.floor(Date.now() / 1000);
+    const id = await create("off" + off, dur, now2 + dur + 3);
+    if (!id) { console.log("  建失败，跳过"); continue; }
+    try {
+      const gl = await stu.call("/AttenceV2Api/getAttenceList", { courseid });
+      const row = (gl.json?.data?.AttenceList?.list ?? []).find((x: any) => String(x.id) === id);
+      const ct = Number(row?.checkouttime ?? 0), ot = Number(row?.overtime ?? 0);
+      const r1 = await stu.call("/AttenceApi/checkin", { id, code: "", unusual: "", clienttype: 1 });
+      const target = ct + off;
+      const wait = target - Math.floor(Date.now() / 1000);
+      if (wait > 0) await new Promise((r) => setTimeout(r, wait * 1000 + 300));
+      const nowS = Math.floor(Date.now() / 1000);
+      const r2 = await stu.call("/AttenceApi/checkin", { id, code: "", unusual: "", clienttype: 1 });
+      console.log(`  [off +${off}s] ct=${ct} ot=${ot} (ot-ct=${ot - ct}) 签入=${r1.json?.data?.state} 提交=${nowS}(+${nowS - ct}) -> status=${r2.json?.status} state=${r2.json?.data?.state} ${r2.json?.message}`);
+    } finally { await cleanup(id); }
+  }
+}
